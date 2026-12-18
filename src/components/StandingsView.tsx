@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AppLang } from '../i18n/translations';
 import { TRANSLATIONS } from '../i18n/translations';
+import { loadStandingsWithFallback } from '../services/sportsClientApi';
 import type { LeagueId, StandingsResponse } from '../types/sports';
 import { ClubBadge } from './ClubBadge';
 
@@ -31,8 +32,7 @@ export function StandingsView({ lang }: StandingsViewProps) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    fetch(`/api/standings/${encodeURIComponent(leagueId)}`)
-      .then((r) => r.json())
+    loadStandingsWithFallback(leagueId)
       .then((json: StandingsResponse) => {
         if (!cancelled) setData(json);
       })

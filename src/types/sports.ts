@@ -134,6 +134,7 @@ export interface HeadToHeadSummary {
 
 export interface MatchDetailResponse {
   match: MatchItem;
+  stats?: MatchStat[];
   homeLineup: string[];
   awayLineup: string[];
   referee?: string;

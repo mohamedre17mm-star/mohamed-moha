@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import { MapPin, Star, Tv, X } from 'lucide-react';
 import type { AppLang } from '../i18n/translations';
 import { TRANSLATIONS } from '../i18n/translations';
-import type { HeadToHeadSummary, MatchItem, MatchStat } from '../types/sports';
+import {
+  loadH2HWithFallback,
+  loadMatchDetailWithFallback,
+} from '../services/sportsClientApi';
+import type { HeadToHeadSummary, LeagueId, MatchItem, MatchStat } from '../types/sports';
 import { ClubBadge } from './ClubBadge';
 
 interface MatchDetailModalProps {
@@ -47,12 +51,7 @@ export function MatchDetailModal({
 
     const loadFallbackH2h = () => {
       setLoadingH2h(true);
-      fetch(
-        `/api/h2h?home=${encodeURIComponent(match.home.name)}&away=${encodeURIComponent(
-          match.away.name
-        )}&leagueId=${encodeURIComponent(match.leagueId)}`
-      )
-        .then((r) => r.json())
+      loadH2HWithFallback(match.home.name, match.away.name, match.leagueId)
         .then((data: HeadToHeadSummary) => {
           if (!cancelled && data && Array.isArray(data.meetings)) {
             setH2h(data);
@@ -66,14 +65,12 @@ export function MatchDetailModal({
 
     if (match.source === 'live' && eventPart && leaguePart !== 'dz.1') {
       setLoadingExtra(true);
-      fetch(
-        `/api/match/${encodeURIComponent(leaguePart)}/${encodeURIComponent(
-          eventPart
-        )}?home=${encodeURIComponent(match.home.name)}&away=${encodeURIComponent(
-          match.away.name
-        )}`
+      loadMatchDetailWithFallback(
+        leaguePart as Exclude<LeagueId, 'all'>,
+        eventPart,
+        match.home.name,
+        match.away.name
       )
-        .then((r) => r.json())
         .then((data) => {
           if (cancelled) return;
           if (Array.isArray(data.stats) && data.stats.length > 0) {

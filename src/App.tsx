@@ -11,7 +11,8 @@ import type { ActiveTab } from './components/TopBar';
 import { TopBar } from './components/TopBar';
 import type { AppLang } from './i18n/translations';
 import { TRANSLATIONS } from './i18n/translations';
-import type { LeagueId, MatchesResponse, MatchItem } from './types/sports';
+import { loadMatchesWithFallback } from './services/sportsClientApi';
+import type { LeagueId, MatchItem } from './types/sports';
 
 function getAlgiersTodayIso(): string {
   return new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Algiers' });
@@ -100,9 +101,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/matches?date=${encodeURIComponent(dateIso)}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as MatchesResponse;
+      const json = await loadMatchesWithFallback(dateIso);
       setMatches(json.matches || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Network error');
