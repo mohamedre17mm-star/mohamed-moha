@@ -1,0 +1,6 @@
+{
+  "name": "ALGERIA SPORTS",
+  "description": "Live football matches, scores, Algerian Ligue 1, National Team Fennecs, and global league standings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <path d="M16 14h88v48c0 28-20 44-44 50-24-6-44-22-44-50V14z" fill="#0284C7" stroke="#0F172A" stroke-width="5"/>
+  <path d="M24 22h72v38c0 22-16 35-36 41-20-6-36-19-36-41V22z" fill="#FFFFFF"/>
+  <rect x="24" y="22" width="24" height="52" fill="#0284C7"/>
+  <rect x="72" y="22" width="24" height="52" fill="#0284C7"/>
+  <text x="60" y="62" text-anchor="middle" font-family="Arial, sans-serif" font-weight="800" font-size="24" fill="#0F172A">OA</text>
+  <text x="60" y="88" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="13" fill="#0284C7">1936</text>
+</svg>

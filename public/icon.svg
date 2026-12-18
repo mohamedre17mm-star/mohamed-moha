@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#006633"/>
+  <rect x="256" width="256" height="512" rx="0" fill="#F8FAF9" clip-path="inset(0 0 0 0 round 0 96px 96px 0)"/>
+  <g transform="translate(256 268)">
+    <!-- Geometric Fennec Fox Head -->
+    <polygon points="-124,-146 -34,-62 -92,-28" fill="#D97706" stroke="#0B110E" stroke-width="10" stroke-linejoin="round"/>
+    <polygon points="124,-146 34,-62 92,-28" fill="#D97706" stroke="#0B110E" stroke-width="10" stroke-linejoin="round"/>
+    <polygon points="-98,-116 -46,-58 -78,-38" fill="#FDE68A"/>
+    <polygon points="98,-116 46,-58 78,-38" fill="#FDE68A"/>
+    <polygon points="0,-64 92,-28 62,56 0,98 -62,56 -92,-28" fill="#F59E0B" stroke="#0B110E" stroke-width="10" stroke-linejoin="round"/>
+    <polygon points="0,98 -56,42 0,24 56,42" fill="#FFFBEB"/>
+    <circle cx="-32" cy="-4" r="10" fill="#0B110E"/>
+    <circle cx="32" cy="-4" r="10" fill="#0B110E"/>
+    <polygon points="0,68 -14,50 14,50" fill="#0B110E"/>
+  </g>
+</svg>
