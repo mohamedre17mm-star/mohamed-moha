@@ -1,166 +1,283 @@
-import { useState } from 'react';
-import { Moon, Sun } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Bell, Calendar, ChevronDown, Moon, Search, Settings, Sun } from 'lucide-react';
+import sportLiveHeroArena from '../assets/images/sport_live_hero_arena_1797985894253.jpg';
 import type { AppLang } from '../i18n/translations';
-import { TRANSLATIONS } from '../i18n/translations';
 import { PWAInstallButton } from './PWAInstallButton';
+
+export interface HeroDateOption {
+  iso: string;
+  dayShort: string;
+  dayNum: string;
+  specialLabel?: string;
+}
 
 interface HeroSectionProps {
   lang: AppLang;
   isDark: boolean;
-  totalMatches: number;
   liveCount: number;
-  dzCount: number;
-  favoritesCount: number;
+  selectedDate: string;
+  dateOptions: HeroDateOption[];
+  onSelectDate: (iso: string) => void;
   onChangeLang: (lang: AppLang) => void;
   onToggleTheme: () => void;
+  onOpenProfile?: () => void;
+  onFocusSearch?: () => void;
 }
 
-const HERO_IMAGE_PATH = '/src/assets/images/algeria_zellige_football_hero_1797532198771.jpg';
+function CrownBallMark() {
+  return (
+    <svg
+      viewBox="0 0 64 68"
+      className="w-12 h-13 sm:w-16 sm:h-17 shrink-0 drop-shadow-[0_6px_18px_rgba(99,102,241,0.55)]"
+      aria-hidden="true"
+    >
+      {/* Golden crown */}
+      <path
+        d="M17 19 L14 7 L26 14 L32 4 L38 14 L50 7 L47 19 Z"
+        fill="url(#crownGrad)"
+        stroke="#FEF08A"
+        strokeWidth="1"
+        strokeLinejoin="round"
+      />
+      {/* Stylized soccer ball */}
+      <circle cx="32" cy="43" r="21" fill="url(#ballGrad)" stroke="#CBD5FF" strokeWidth="1.5" />
+      <polygon
+        points="32,33 41,39 37.5,49 26.5,49 23,39"
+        fill="#1E1B4B"
+      />
+      <path
+        d="M32 33 V22 M41 39 L51 35 M37.5 49 L44 59 M26.5 49 L20 59 M23 39 L13 35"
+        stroke="#1E1B4B"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      <defs>
+        <linearGradient id="crownGrad" x1="14" y1="4" x2="50" y2="19" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FDE047" />
+          <stop offset="55%" stopColor="#F59E0B" />
+          <stop offset="100%" stopColor="#D97706" />
+        </linearGradient>
+        <radialGradient id="ballGrad" cx="38%" cy="32%" r="72%">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="68%" stopColor="#DCE4FF" />
+          <stop offset="100%" stopColor="#818CF8" />
+        </radialGradient>
+      </defs>
+    </svg>
+  );
+}
 
 export function HeroSection({
   lang,
   isDark,
-  totalMatches,
   liveCount,
-  dzCount,
-  favoritesCount,
+  selectedDate,
+  dateOptions,
+  onSelectDate,
   onChangeLang,
   onToggleTheme,
+  onOpenProfile,
+  onFocusSearch,
 }: HeroSectionProps) {
-  const t = TRANSLATIONS[lang];
-  const [heroError, setHeroError] = useState(false);
+  const isAr = lang === 'ar';
+  const [dateMenuOpen, setDateMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!dateMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setDateMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [dateMenuOpen]);
+
+  const activeDate =
+    dateOptions.find((d) => d.iso === selectedDate) || dateOptions[1] || dateOptions[0];
+  const quickDates = dateOptions.slice(0, 4); // Yesterday, Today, Tomorrow, In 2 days
+
+  const dayLabel = activeDate?.specialLabel || activeDate?.dayShort || '';
 
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-4">
-      {/* 2-Column Editorial Hero Split */}
-      <div className="rounded-2xl border border-slate-200 dark:border-emerald-950/70 bg-white dark:bg-[#121B16] overflow-hidden zellige-lattice">
-        <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          {/* Text & Workspace Controls Column */}
-          <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-between gap-6">
-            <div className="space-y-3">
-              <p className="text-xs font-semibold text-[#006633] dark:text-emerald-400">
-                {t.hero.kicker}
-              </p>
-              <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-[#0F1714] dark:text-white leading-[1.18] [text-wrap:balance]">
-                {t.hero.title}
-              </h1>
-              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-                {t.hero.subtitle}
-              </p>
-            </div>
+    <section className="max-w-7xl mx-auto px-3 sm:px-6 pt-2 sm:pt-4 pb-2">
+      <div className="relative rounded-[26px] overflow-visible bg-[#060919] shadow-[0_18px_50px_-20px_rgba(30,27,75,0.9)] border border-indigo-400/20">
+        {/* Background Stadium Image Container */}
+        <div className="absolute inset-0 rounded-[26px] overflow-hidden">
+          <img
+            src={sportLiveHeroArena}
+            alt={isAr ? 'ملعب ALGERIA SPORTS الليلي' : 'ALGERIA SPORTS night stadium'}
+            className="w-full h-full object-cover object-center"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-b from-[#050718]/65 via-[#070A20]/25 to-[#05060F]/92"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-r from-[#05060F]/45 via-transparent to-[#05060F]/45"
+          />
+        </div>
 
-            {/* Workspace Toolbar: Language & Theme */}
-            <div className="pt-4 border-t border-slate-200/80 dark:border-emerald-950/60 flex flex-wrap items-center justify-between gap-3">
-              <div
-                className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#0B110E] border border-slate-200/80 dark:border-emerald-950/60"
-                role="group"
-                aria-label="Language"
+        {/* Top Bar Inside Hero (Matches screenshot's Bell · Search · Gear layout) */}
+        <div className="relative z-20 px-3.5 sm:px-5 pt-3.5 flex items-center justify-between gap-2">
+          <div
+            className="inline-flex items-center p-0.5 rounded-xl bg-[#070A1E]/75 backdrop-blur-md border border-white/15"
+            role="group"
+            aria-label="Language"
+          >
+            {(
+              [
+                { id: 'ar', label: 'AR' },
+                { id: 'fr', label: 'FR' },
+                { id: 'en', label: 'EN' },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onChangeLang(item.id)}
+                className={`px-2.5 min-h-[30px] text-[11px] font-bold rounded-lg transition-colors cursor-pointer ${
+                  lang === item.id
+                    ? 'bg-gradient-to-r from-[#6366F1] to-[#3B82F6] text-white shadow-sm'
+                    : 'text-white/80 hover:text-white'
+                }`}
               >
-                {(
-                  [
-                    { id: 'ar', label: 'العربية' },
-                    { id: 'fr', label: 'FR' },
-                    { id: 'en', label: 'EN' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onChangeLang(item.id)}
-                    className={`px-3 min-h-[36px] text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      lang === item.id
-                        ? 'bg-[#006633] text-white dark:bg-emerald-600'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <PWAInstallButton lang={lang} />
-                <button
-                  type="button"
-                  onClick={onToggleTheme}
-                  aria-label="Toggle color theme"
-                  className="min-h-[44px] min-w-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-emerald-950/60 bg-slate-50 dark:bg-[#0B110E] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-emerald-950/50 transition-colors inline-flex items-center justify-center gap-2 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-                  <span>{isDark ? 'Light' : 'Dark'}</span>
-                </button>
-              </div>
-            </div>
+                {item.label}
+              </button>
+            ))}
           </div>
 
-          {/* Centerpiece Image Column: Algerian Flag + Zellige + Football */}
-          <div className="lg:col-span-7 relative min-h-[240px] sm:min-h-[300px] lg:min-h-[340px] bg-slate-900 overflow-hidden">
-            {!heroError ? (
-              <img
-                src={HERO_IMAGE_PATH}
-                alt={t.hero.imgAlt}
-                referrerPolicy="no-referrer"
-                onError={() => setHeroError(true)}
-                className="w-full h-full lg:h-full object-cover object-center"
+          <div className="flex items-center gap-1.5">
+            {onOpenProfile && (
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                aria-label={isAr ? 'التنبيهات والأصوات' : 'Alerts & notifications'}
+                className="relative w-9 h-9 rounded-full bg-[#070A1E]/70 hover:bg-[#141A3F]/90 backdrop-blur-md border border-white/15 text-white inline-flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <Bell className="w-[18px] h-[18px]" />
+                {liveCount > 0 && (
+                  <span className="absolute top-1.5 end-1.5 w-2 h-2 rounded-full bg-[#FF3B5C] ring-2 ring-[#070A1E]" />
+                )}
+              </button>
+            )}
+            {onFocusSearch && (
+              <button
+                type="button"
+                onClick={onFocusSearch}
+                aria-label={isAr ? 'بحث' : 'Search'}
+                className="w-9 h-9 rounded-full bg-[#070A1E]/70 hover:bg-[#141A3F]/90 backdrop-blur-md border border-white/15 text-white inline-flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <Search className="w-[18px] h-[18px]" />
+              </button>
+            )}
+            {onOpenProfile && (
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                aria-label={isAr ? 'الإعدادات' : 'Settings'}
+                className="w-9 h-9 rounded-full bg-[#070A1E]/70 hover:bg-[#141A3F]/90 backdrop-blur-md border border-white/15 text-white inline-flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <Settings className="w-[18px] h-[18px]" />
+              </button>
+            )}
+            <div className="hidden md:inline-flex items-center gap-1.5 ms-1">
+              <PWAInstallButton lang={lang} />
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label="Toggle color theme"
+                className="w-9 h-9 rounded-full bg-[#070A1E]/70 hover:bg-[#141A3F]/90 backdrop-blur-md border border-white/15 text-white inline-flex items-center justify-center cursor-pointer transition-colors"
+              >
+                {isDark ? (
+                  <Sun className="w-4 h-4 text-[#FDE047]" />
+                ) : (
+                  <Moon className="w-4 h-4 text-white" />
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Center Brand Focal Point (matches screenshot's crown-ball + bold two-tone logo) */}
+        <div className="relative z-10 px-4 pt-6 sm:pt-9 pb-5 sm:pb-7 flex items-center justify-center">
+          <div className="flex items-center gap-2.5 sm:gap-4" dir="ltr">
+            <CrownBallMark />
+            <div className="text-left">
+              <h1 className="font-display text-[28px] sm:text-[42px] leading-[0.94] font-black tracking-tight drop-shadow-[0_6px_22px_rgba(0,0,0,0.65)]">
+                <span className="text-white block">Sport</span>
+                <span className="block bg-gradient-to-r from-[#A5B4FC] via-[#818CF8] to-[#60A5FA] bg-clip-text text-transparent">
+                  Live
+                </span>
+              </h1>
+              <p className="text-[11px] sm:text-xs font-semibold text-indigo-100/85 mt-1 tracking-wide">
+                {isAr
+                  ? 'كرة القدم · شغف · مباشر'
+                  : lang === 'fr'
+                  ? 'Football · Passion · En Direct'
+                  : 'Football · Passion · Live'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Date Bar + Quick Day Picker ("اليوم ▾") */}
+        <div className="relative z-30 px-4 sm:px-5 pb-3.5 flex items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-white/90 drop-shadow">
+            <Calendar className="w-3.5 h-3.5 text-[#A5B4FC] shrink-0" />
+            <span>{activeDate?.dayShort}</span>
+            <span aria-hidden="true" className="text-white/40">·</span>
+            <span className="font-mono tabular-nums text-white">{activeDate?.dayNum}</span>
+          </div>
+
+          <div className="relative" ref={menuRef}>
+            <button
+              type="button"
+              onClick={() => setDateMenuOpen((o) => !o)}
+              className="min-h-[34px] px-3.5 rounded-xl bg-[#0D1330]/90 hover:bg-[#17204D] backdrop-blur-md border border-indigo-300/25 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-md"
+            >
+              <span>{dayLabel}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#A5B4FC] transition-transform ${
+                  dateMenuOpen ? 'rotate-180' : ''
+                }`}
               />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-8 bg-gradient-to-br from-[#006633] via-[#0B110E] to-[#D21034] text-white text-center">
-                <span className="font-display text-3xl font-bold tracking-tight">ALGERIA SPORTS</span>
-                <span className="text-sm text-white/80 mt-2">{t.hero.imgAlt}</span>
+            </button>
+
+            {dateMenuOpen && (
+              <div
+                className="absolute end-0 top-full mt-1.5 min-w-[164px] rounded-2xl bg-[#0B1024]/98 backdrop-blur-xl border border-indigo-300/25 shadow-2xl p-1.5 space-y-0.5 z-50"
+                role="menu"
+              >
+                {quickDates.map((d) => {
+                  const isActive = d.iso === selectedDate;
+                  return (
+                    <button
+                      key={d.iso}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onSelectDate(d.iso);
+                        setDateMenuOpen(false);
+                      }}
+                      className={`w-full px-3 min-h-[38px] rounded-xl text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        isActive
+                          ? 'bg-gradient-to-r from-[#4F46E5] to-[#3B82F6] text-white'
+                          : 'text-[#DCE2FF] hover:bg-white/10'
+                      }`}
+                    >
+                      <span>{d.specialLabel || d.dayShort}</span>
+                      <span className="font-mono text-[11px] opacity-80 tabular-nums">
+                        {d.dayNum}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
-            <div className="absolute bottom-4 inset-x-4 sm:inset-x-6 flex items-end justify-between gap-4 text-white">
-              <p className="font-display text-base sm:text-lg font-bold tracking-tight">
-                ALGERIA SPORTS
-              </p>
-            </div>
           </div>
-        </div>
-      </div>
-
-      {/* Full-Width 4-Column KPI Strip */}
-      <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="rounded-2xl border border-slate-200 dark:border-emerald-950/70 bg-white dark:bg-[#121B16] p-4 sm:p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {t.kpi.totalMatches}
-          </p>
-          <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-bold tabular-nums text-[#0F1714] dark:text-white">
-            {totalMatches}
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 dark:border-emerald-950/70 bg-white dark:bg-[#121B16] p-4 sm:p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {t.kpi.liveNow}
-          </p>
-          <p
-            className={`mt-1.5 font-mono text-2xl sm:text-3xl font-bold tabular-nums ${
-              liveCount > 0
-                ? 'text-[#D21034] dark:text-rose-400'
-                : 'text-[#0F1714] dark:text-white'
-            }`}
-          >
-            {liveCount}
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 dark:border-emerald-950/70 bg-white dark:bg-[#121B16] p-4 sm:p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {t.kpi.dzFixtures}
-          </p>
-          <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-bold tabular-nums text-[#006633] dark:text-emerald-400">
-            {dzCount}
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 dark:border-emerald-950/70 bg-white dark:bg-[#121B16] p-4 sm:p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {t.kpi.followedClubs}
-          </p>
-          <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-bold tabular-nums text-[#0F1714] dark:text-white">
-            {favoritesCount}
-          </p>
         </div>
       </div>
     </section>

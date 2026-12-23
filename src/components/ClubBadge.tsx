@@ -41,8 +41,8 @@ export function ClubBadge({ name, shortName, logo, size = 'md' }: ClubBadgeProps
   }
 
   const palette = CLUB_PALETTES[name] || {
-    primary: '#006633',
-    secondary: '#D21034',
+    primary: '#1E40AF',
+    secondary: '#BE123C',
   };
 
   return (

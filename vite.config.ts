@@ -12,17 +12,23 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        injectRegister: false,
         useCredentials: true,
-        includeAssets: ['icon.svg', 'apple-touch-icon.png'],
+        includeAssets: ['icon.svg', 'favicon-64x64.png', 'apple-touch-icon.png', 'sw-notifications.js'],
         manifest: {
           id: '/',
           name: 'ALGERIA SPORTS',
           short_name: 'DZ Sports',
           description:
             'Live football matches, scores, Algerian Ligue 1, National Team Fennecs, and global league standings.',
-          theme_color: '#006633',
-          background_color: '#F8FAF9',
+          theme_color: '#05060F',
+          background_color: '#05060F',
           display: 'standalone',
+          display_override: ['standalone', 'minimal-ui'],
+          prefer_related_applications: false,
+          orientation: 'portrait-primary',
+          lang: 'ar',
+          dir: 'rtl',
           start_url: '/',
           scope: '/',
           icons: [
@@ -47,6 +53,11 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          importScripts: ['/sw-notifications.js'],
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api/],
           runtimeCaching: [

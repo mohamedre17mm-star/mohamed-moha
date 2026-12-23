@@ -1,0 +1,399 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isOwner() {
+      return isVerifiedUser() && request.auth.token.email == 'mohamedre17mm@gmail.com';
+    }
+
+    function isAdmin() {
+      return isOwner() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidMatchVote(data, matchId, userId) {
+      return data.keys().hasAll(['matchId', 'userId', 'choice', 'updatedAt'])
+        && data.keys().hasOnly(['matchId', 'userId', 'choice', 'updatedAt'])
+        && isValidId(data.matchId)
+        && data.matchId == matchId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.userId == userId
+        && data.choice is string
+        && data.choice in ['home', 'draw', 'away']
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMatchComment(data, matchId) {
+      return data.keys().hasAll(['matchId', 'authorId', 'authorName', 'text', 'teamTag', 'createdAt'])
+        && data.keys().hasOnly(['matchId', 'authorId', 'authorName', 'text', 'teamTag', 'createdAt'])
+        && isValidId(data.matchId)
+        && data.matchId == matchId
+        && isValidId(data.authorId)
+        && data.authorId == request.auth.uid
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 40
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 280
+        && data.teamTag is string
+        && data.teamTag in ['home', 'away', 'neutral']
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function isValidAdminMember(data, uid) {
+      return data.keys().hasAll(['uid', 'label', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'label', 'addedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && data.label is string
+        && data.label.size() >= 1
+        && data.label.size() <= 60
+        && isValidId(data.addedBy)
+        && data.addedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function isValidExclusivePost(data) {
+      return data.keys().hasAll(['title', 'summary', 'category', 'isPinned', 'imageUrl', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'summary', 'category', 'isPinned', 'imageUrl', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+        && data.title is string
+        && data.title.size() >= 3
+        && data.title.size() <= 140
+        && data.summary is string
+        && data.summary.size() >= 3
+        && data.summary.size() <= 600
+        && data.category is string
+        && data.category in ['breaking', 'transfers', 'algeria', 'europe', 'world']
+        && data.isPinned is bool
+        && data.imageUrl is string
+        && data.imageUrl.size() <= 500
+        && (data.imageUrl == '' || data.imageUrl.matches('^https://[^\\s<>"\'\\\\]+$'))
+        && isValidId(data.authorId)
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidBreakingBanner(data) {
+      return data.keys().hasAll(['active', 'text', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['active', 'text', 'updatedBy', 'updatedAt'])
+        && data.active is bool
+        && data.text is string
+        && data.text.size() <= 200
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidContestPick(data, pickId) {
+      return data.keys().hasAll(['userId', 'displayName', 'matchId', 'homeTeam', 'awayTeam', 'matchDate', 'predHome', 'predAway', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'matchId', 'homeTeam', 'awayTeam', 'matchDate', 'predHome', 'predAway', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidId(data.matchId)
+        && pickId == (data.userId + '_' + data.matchId)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 40
+        && data.homeTeam is string
+        && data.homeTeam.size() >= 1
+        && data.homeTeam.size() <= 60
+        && data.awayTeam is string
+        && data.awayTeam.size() >= 1
+        && data.awayTeam.size() <= 60
+        && data.matchDate is string
+        && data.matchDate.size() == 10
+        && data.matchDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.predHome is int
+        && data.predHome >= 0
+        && data.predHome <= 20
+        && data.predAway is int
+        && data.predAway >= 0
+        && data.predAway <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'favoriteClub', 'favoriteClubAr', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'favoriteClub', 'favoriteClubAr', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 40
+        && data.favoriteClub is string
+        && data.favoriteClub.size() >= 1
+        && data.favoriteClub.size() <= 60
+        && data.favoriteClubAr is string
+        && data.favoriteClubAr.size() >= 1
+        && data.favoriteClubAr.size() <= 60
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCommentReport(data) {
+      return data.keys().hasAll(['matchId', 'commentId', 'commentAuthorId', 'commentAuthorName', 'commentText', 'reason', 'reporterId', 'createdAt'])
+        && data.keys().hasOnly(['matchId', 'commentId', 'commentAuthorId', 'commentAuthorName', 'commentText', 'reason', 'reporterId', 'createdAt'])
+        && isValidId(data.matchId)
+        && isValidId(data.commentId)
+        && isValidId(data.commentAuthorId)
+        && data.commentAuthorName is string
+        && data.commentAuthorName.size() >= 1
+        && data.commentAuthorName.size() <= 40
+        && data.commentText is string
+        && data.commentText.size() >= 1
+        && data.commentText.size() <= 280
+        && data.reason is string
+        && data.reason in ['spam', 'abuse', 'offtopic', 'other']
+        && isValidId(data.reporterId)
+        && data.reporterId == request.auth.uid
+        && data.commentAuthorId != request.auth.uid
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function isValidHighlight(data) {
+      return data.keys().hasAll(['title', 'teams', 'competition', 'youtubeId', 'duration', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'teams', 'competition', 'youtubeId', 'videoKind', 'videoUrl', 'matchId', 'duration', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.title is string
+        && data.title.size() >= 3
+        && data.title.size() <= 120
+        && data.teams is string
+        && data.teams.size() >= 2
+        && data.teams.size() <= 100
+        && data.competition is string
+        && data.competition.size() >= 2
+        && data.competition.size() <= 60
+        && data.youtubeId is string
+        && (data.youtubeId.size() == 0 || (data.youtubeId.size() == 11 && data.youtubeId.matches('^[a-zA-Z0-9_\\-]{11}$')))
+        && (!('videoKind' in data) || (data.videoKind is string && data.videoKind in ['youtube', 'dailymotion', 'mp4']))
+        && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 500 && (data.videoUrl.size() == 0 || data.videoUrl.matches('^https://.+'))))
+        && (!('matchId' in data) || (data.matchId is string && data.matchId.size() <= 120))
+        && (data.youtubeId.size() == 11 || ('videoUrl' in data && data.videoUrl.size() >= 10))
+        && data.duration is string
+        && data.duration.size() <= 12
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMatchOfTheDay(data) {
+      return data.keys().hasAll(['active', 'matchId', 'title', 'note', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['active', 'matchId', 'title', 'note', 'updatedBy', 'updatedAt'])
+        && data.active is bool
+        && data.matchId is string
+        && data.matchId.size() <= 128
+        && data.matchId.matches('^$|^[a-zA-Z0-9_\\-:.]+$')
+        && data.title is string
+        && data.title.size() <= 120
+        && data.note is string
+        && data.note.size() <= 200
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['appUrl', 'appNote', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['appUrl', 'appNote', 'updatedBy', 'updatedAt'])
+        && data.appUrl is string
+        && data.appUrl.size() <= 300
+        && (data.appUrl == '' || data.appUrl.matches('^https://[^\\s<>"\'\\\\]+$'))
+        && data.appNote is string
+        && data.appNote.size() <= 200
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    match /matches/{matchId}/votes/{userId} {
+      allow get: if isValidId(matchId) && isValidId(userId);
+      allow list: if isValidId(matchId);
+      allow create: if isVerifiedUser()
+        && isValidId(matchId)
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidMatchVote(incoming(), matchId, userId);
+      allow update: if isVerifiedUser()
+        && isValidId(matchId)
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidMatchVote(incoming(), matchId, userId)
+        && incoming().matchId == existing().matchId
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['choice', 'updatedAt']);
+      allow delete: if isVerifiedUser()
+        && isValidId(matchId)
+        && isValidId(userId)
+        && (userId == request.auth.uid || isAdmin());
+    }
+
+    match /matches/{matchId}/comments/{commentId} {
+      allow get: if isValidId(matchId) && isValidId(commentId);
+      allow list: if isValidId(matchId);
+      allow create: if isVerifiedUser()
+        && isValidId(matchId)
+        && isValidId(commentId)
+        && isValidMatchComment(incoming(), matchId);
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(matchId)
+        && isValidId(commentId)
+        && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (uid == request.auth.uid || isOwner());
+      allow list: if isOwner();
+      allow create: if isOwner()
+        && isValidId(uid)
+        && isValidAdminMember(incoming(), uid);
+      allow update: if false;
+      allow delete: if isOwner() && isValidId(uid);
+    }
+
+    match /exclusivePosts/{postId} {
+      allow get: if isValidId(postId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(postId)
+        && isValidExclusivePost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(postId)
+        && isValidExclusivePost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'category', 'isPinned', 'imageUrl', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(postId);
+    }
+
+    match /settings/{docId} {
+      allow get: if docId == 'breakingBanner' || docId == 'matchOfTheDay' || docId == 'appConfig';
+      allow list: if false;
+      allow create: if isAdmin()
+        && (
+          (docId == 'breakingBanner' && isValidBreakingBanner(incoming())) ||
+          (docId == 'matchOfTheDay' && isValidMatchOfTheDay(incoming())) ||
+          (docId == 'appConfig' && isValidAppConfig(incoming()))
+        );
+      allow update: if isAdmin()
+        && (
+          (docId == 'breakingBanner' && isValidBreakingBanner(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'text', 'updatedBy', 'updatedAt'])) ||
+          (docId == 'matchOfTheDay' && isValidMatchOfTheDay(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'matchId', 'title', 'note', 'updatedBy', 'updatedAt'])) ||
+          (docId == 'appConfig' && isValidAppConfig(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['appUrl', 'appNote', 'updatedBy', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /contestPicks/{pickId} {
+      allow get: if isValidId(pickId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(pickId)
+        && isValidContestPick(incoming(), pickId)
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(pickId)
+        && isValidContestPick(incoming(), pickId)
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().matchId == existing().matchId
+        && incoming().homeTeam == existing().homeTeam
+        && incoming().awayTeam == existing().awayTeam
+        && incoming().matchDate == existing().matchDate
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'predHome', 'predAway', 'updatedAt']);
+      allow delete: if isVerifiedUser()
+        && isValidId(pickId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /userProfiles/{uid} {
+      allow get: if isValidId(uid);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid);
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'favoriteClub', 'favoriteClubAr', 'updatedAt']);
+      allow delete: if isVerifiedUser()
+        && isValidId(uid)
+        && (uid == request.auth.uid || isAdmin());
+    }
+
+    match /commentReports/{reportId} {
+      allow get: if isAdmin() && isValidId(reportId);
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidCommentReport(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    match /highlights/{highlightId} {
+      allow get: if isValidId(highlightId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(highlightId)
+        && isValidHighlight(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(highlightId)
+        && isValidHighlight(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'teams', 'competition', 'youtubeId', 'videoKind', 'videoUrl', 'matchId', 'duration', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(highlightId);
+    }
+  }
+}

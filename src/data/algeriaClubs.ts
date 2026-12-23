@@ -6,7 +6,7 @@ export interface ClubBadgePalette {
 }
 
 export const CLUB_PALETTES: Record<string, ClubBadgePalette> = {
-  'MC Alger': { primary: '#006633', secondary: '#D21034', cityAr: 'الجزائر', cityEn: 'Algiers' },
+  'MC Alger': { primary: '#047857', secondary: '#D21034', cityAr: 'الجزائر', cityEn: 'Algiers' },
   'CR Belouizdad': { primary: '#D21034', secondary: '#FFFFFF', cityAr: 'الجزائر', cityEn: 'Algiers' },
   'USM Alger': { primary: '#B91C1C', secondary: '#111827', cityAr: 'الجزائر', cityEn: 'Algiers' },
   'JS Kabylie': { primary: '#EAB308', secondary: '#15803D', cityAr: 'تيزي وزو', cityEn: 'Tizi Ouzou' },
@@ -16,13 +16,17 @@ export const CLUB_PALETTES: Record<string, ClubBadgePalette> = {
   'JS Saoura': { primary: '#15803D', secondary: '#FACC15', cityAr: 'بشار', cityEn: 'Béchar' },
   'Olympique Akbou': { primary: '#0284C7', secondary: '#FFFFFF', cityAr: 'أقبو', cityEn: 'Akbou' },
   'MB Rouissat': { primary: '#15803D', secondary: '#FFFFFF', cityAr: 'ورقلة', cityEn: 'Ouargla' },
+  'NA Hussein Dey': { primary: '#D21034', secondary: '#FACC15', cityAr: 'حسين داي · الجزائر', cityEn: 'Hussein Dey, Algiers' },
+  'RC Kouba': { primary: '#15803D', secondary: '#FFFFFF', cityAr: 'القبة · الجزائر', cityEn: 'Kouba, Algiers' },
+  'USM El Harrach': { primary: '#FACC15', secondary: '#111827', cityAr: 'الحراش · الجزائر', cityEn: 'El Harrach, Algiers' },
+  'ES Mostaganem': { primary: '#15803D', secondary: '#FFFFFF', cityAr: 'مستغانم', cityEn: 'Mostaganem' },
   'JS El Biar': { primary: '#DC2626', secondary: '#1E3A8A', cityAr: 'الأبيار', cityEn: 'El Biar' },
   'ES Ben Aknoun': { primary: '#B91C1C', secondary: '#FFFFFF', cityAr: 'بن عكنون', cityEn: 'Ben Aknoun' },
   'CR Témouchent': { primary: '#DC2626', secondary: '#111827', cityAr: 'عين تموشنت', cityEn: 'Aïn Témouchent' },
   'ASO Chlef': { primary: '#DC2626', secondary: '#FFFFFF', cityAr: 'الشلف', cityEn: 'Chlef' },
   'USM Khenchela': { primary: '#111827', secondary: '#FFFFFF', cityAr: 'خنشلة', cityEn: 'Khenchela' },
   'US Biskra': { primary: '#15803D', secondary: '#FFFFFF', cityAr: 'بسكرة', cityEn: 'Biskra' },
-  Algeria: { primary: '#006633', secondary: '#D21034', cityAr: 'الجزائر', cityEn: 'Algeria' },
+  Algeria: { primary: '#047857', secondary: '#D21034', cityAr: 'الجزائر', cityEn: 'Algeria' },
   Senegal: { primary: '#15803D', secondary: '#FACC15', cityAr: 'السنغال', cityEn: 'Senegal' },
   'Real Madrid': { primary: '#1E3A8A', secondary: '#F59E0B', cityAr: 'مدريد', cityEn: 'Madrid' },
   Barcelona: { primary: '#1D4ED8', secondary: '#B91C1C', cityAr: 'برشلونة', cityEn: 'Barcelona' },

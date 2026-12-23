@@ -1,0 +1,463 @@
+{
+  "entities": {
+    "MatchVote": {
+      "title": "MatchVote",
+      "description": "A user's prediction vote (home, draw, or away) for a specific match.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Sanitized match identifier."
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the voter."
+        },
+        "choice": {
+          "type": "string",
+          "enum": ["home", "draw", "away"],
+          "description": "Predicted match outcome."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the vote."
+        }
+      },
+      "required": ["matchId", "userId", "choice", "updatedAt"]
+    },
+    "MatchComment": {
+      "title": "MatchComment",
+      "description": "A fan comment posted on a match thread.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Sanitized match identifier."
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the comment author."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Display name of the fan."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280,
+          "description": "Comment body text."
+        },
+        "teamTag": {
+          "type": "string",
+          "enum": ["home", "away", "neutral"],
+          "description": "Team allegiance badge."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when posted."
+        }
+      },
+      "required": ["matchId", "authorId", "authorName", "text", "teamTag", "createdAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Secondary moderator granted admin rights by the permanent owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the moderator."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Human label for the moderator."
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when granted."
+        }
+      },
+      "required": ["uid", "label", "addedBy", "createdAt"]
+    },
+    "ExclusivePost": {
+      "title": "ExclusivePost",
+      "description": "Admin-published exclusive news article shown at the top of the news feed.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140,
+          "description": "Headline of the exclusive news post."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 600,
+          "description": "Full text or summary of the exclusive news post."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["breaking", "transfers", "algeria", "europe", "world"],
+          "description": "Category tag."
+        },
+        "isPinned": {
+          "type": "boolean",
+          "description": "Whether the article is pinned at the top."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional external HTTPS image URL."
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the admin author."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Display name of the admin author."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["title", "summary", "category", "isPinned", "imageUrl", "authorId", "authorName", "createdAt", "updatedAt"]
+    },
+    "BreakingBanner": {
+      "title": "BreakingBanner",
+      "description": "Singleton pinned breaking news banner displayed across the top of the app.",
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "boolean",
+          "description": "Whether the breaking banner is currently visible."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Breaking headline message."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the admin who updated the banner."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": ["active", "text", "updatedBy", "updatedAt"]
+    },
+    "ContestPick": {
+      "title": "ContestPick",
+      "description": "A user's exact-score prediction pick for the weekly fan leaderboard contest.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the participant."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Public display name shown on leaderboard."
+        },
+        "matchId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Sanitized match identifier."
+        },
+        "homeTeam": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Home club name."
+        },
+        "awayTeam": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Away club name."
+        },
+        "matchDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Match date in YYYY-MM-DD."
+        },
+        "predHome": {
+          "type": "number",
+          "description": "Predicted home score (0-20)."
+        },
+        "predAway": {
+          "type": "number",
+          "description": "Predicted away score (0-20)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["userId", "displayName", "matchId", "homeTeam", "awayTeam", "matchDate", "predHome", "predAway", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public fan profile storing chosen display name and favorite club without PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Public fan display name."
+        },
+        "favoriteClub": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "English club name."
+        },
+        "favoriteClubAr": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Arabic club name."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["uid", "displayName", "favoriteClub", "favoriteClubAr", "updatedAt"]
+    },
+    "CommentReport": {
+      "title": "CommentReport",
+      "description": "User-submitted moderation report for a match comment, visible only to admins.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "commentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "commentAuthorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "commentAuthorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "commentText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "reason": {
+          "type": "string",
+          "enum": ["spam", "abuse", "offtopic", "other"]
+        },
+        "reporterId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["matchId", "commentId", "commentAuthorId", "commentAuthorName", "commentText", "reason", "reporterId", "createdAt"]
+    },
+    "HighlightVideo": {
+      "title": "HighlightVideo",
+      "description": "Admin-curated YouTube match highlight video entry.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "teams": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "competition": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "youtubeId": {
+          "type": "string",
+          "minLength": 11,
+          "maxLength": 11,
+          "pattern": "^[a-zA-Z0-9_\\-]{11}$"
+        },
+        "duration": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "teams", "competition", "youtubeId", "duration", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MatchOfTheDay": {
+      "title": "MatchOfTheDay",
+      "description": "Admin-pinned spotlight match displayed prominently on the home scoreboard.",
+      "type": "object",
+      "properties": {
+        "active": { "type": "boolean" },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 200 },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["active", "matchId", "title", "note", "updatedBy", "updatedAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Admin-editable custom app download link and install note shared with all users.",
+      "type": "object",
+      "properties": {
+        "appUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^$|^https://[^\\s<>\"'\\\\]+$",
+          "description": "Optional custom public HTTPS app URL."
+        },
+        "appNote": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional short note shown in the download box."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appUrl", "appNote", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/matches/{matchId}/votes/{userId}": {
+      "schema": { "$ref": "#/entities/MatchVote" },
+      "description": "Stores each verified fan's prediction vote for a match, keyed by userId."
+    },
+    "/matches/{matchId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/MatchComment" },
+      "description": "Stores fan comments for a match thread."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Secondary moderator directory controlled strictly by the permanent owner."
+    },
+    "/exclusivePosts/{postId}": {
+      "schema": { "$ref": "#/entities/ExclusivePost" },
+      "description": "Admin-authored exclusive breaking news posts displayed in the News feed."
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "#/entities/BreakingBanner" },
+      "description": "Global singleton app settings: breakingBanner, matchOfTheDay, and appConfig."
+    },
+    "/contestPicks/{pickId}": {
+      "schema": { "$ref": "#/entities/ContestPick" },
+      "description": "Fan score prediction entries for the prediction contest leaderboard, keyed by {userId}_{matchId}."
+    },
+    "/userProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public fan profile (display name and favorite club badge, zero PII)."
+    },
+    "/commentReports/{reportId}": {
+      "schema": { "$ref": "#/entities/CommentReport" },
+      "description": "Moderation reports submitted by verified fans, readable/deletable by admins only."
+    },
+    "/highlights/{highlightId}": {
+      "schema": { "$ref": "#/entities/HighlightVideo" },
+      "description": "Admin-curated YouTube goal highlight entries."
+    }
+  }
+}

@@ -1,8 +1,11 @@
 import express from 'express';
+import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
+import { GoogleGenAI } from '@google/genai';
 import type {
   HeadToHeadMeeting,
   HeadToHeadSummary,
@@ -12,8 +15,37 @@ import type {
   MatchItem,
   MatchStat,
   MatchStatus,
+  NewsArticle,
   StandingRow,
+  TopScorerRow,
 } from './src/types/sports.ts';
+import { normalizeSearchText } from './src/utils/searchNormalize.ts';
+import { compareMatchesByStrengthAndLive } from './src/utils/matchPriority.ts';
+import {
+  buildAlgerianNewsFallback,
+  buildLigue1ScorersData,
+  buildSyntheticH2HData,
+  computeH2HSummaryData,
+  ESPN_LEAGUE_IDS,
+  formatWorldSlugLabel,
+  getCuratedH2HArchiveData,
+  LEAGUE_META,
+  parseEditorialNewsRss,
+  parseEspnNews,
+  parseEspnScorers,
+  parseEspnSummary,
+  parseGoogleNewsRss,
+  toArabicTeam,
+  type EspnNewsResponse,
+  type EspnStatisticsResponse,
+  type EspnSummaryRaw,
+} from './src/data/sportsFallbackData.ts';
+import {
+  buildArabLeagueScorers,
+  buildArabLeagueStandings,
+  buildArabMatchDetailFallback,
+  buildExtraArabNewsFallback,
+} from './src/data/arabLeaguesData.ts';
 
 dotenv.config();
 
@@ -27,6 +59,7 @@ interface CacheEntry<T> {
   data: T;
 }
 
+const MAX_CACHE_ENTRIES = 500;
 const cache = new Map<string, CacheEntry<unknown>>();
 
 function getCached<T>(key: string): T | null {
@@ -40,7 +73,49 @@ function getCached<T>(key: string): T | null {
 }
 
 function setCached<T>(key: string, data: T, ttlMs = 60_000): void {
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const firstKey = cache.keys().next().value;
+    if (firstKey !== undefined) cache.delete(firstKey);
+  }
   cache.set(key, { expiresAt: Date.now() + ttlMs, data });
+}
+
+function createRateLimiter(maxRequests: number, windowMs: number) {
+  const hits = new Map<string, number[]>();
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const now = Date.now();
+    const rawIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0]
+        : '') ||
+      req.ip ||
+      'unknown';
+    const key = rawIp.trim().slice(0, 64);
+    const prev = (hits.get(key) || []).filter((ts) => now - ts < windowMs);
+    if (prev.length >= maxRequests) {
+      res.status(429).json({ error: 'Too many requests. Please slow down.' });
+      return;
+    }
+    prev.push(now);
+    hits.set(key, prev);
+    if (hits.size > 1000) {
+      const oldest = hits.keys().next().value;
+      if (oldest !== undefined) hits.delete(oldest);
+    }
+    next();
+  };
+}
+
+function hashCacheKey(prefix: string, raw: string): string {
+  return `${prefix}:${crypto.createHash('sha256').update(raw).digest('hex').slice(0, 24)}`;
+}
+
+function escapeHtmlAttr(val: string): string {
+  return val
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 4500): Promise<T> {
@@ -63,191 +138,134 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 4500): Promise<T
   }
 }
 
-const TEAM_ARABIC_MAP: Record<string, string> = {
-  'MC Alger': 'مولودية الجزائر',
-  'CR Belouizdad': 'شباب بلوزداد',
-  'USM Alger': 'اتحاد العاصمة',
-  'JS Kabylie': 'شبيبة القبائل',
-  'ES Sétif': 'وفاق سطيف',
-  'ES Setif': 'وفاق سطيف',
-  'CS Constantine': 'شباب قسنطينة',
-  'MC Oran': 'مولودية وهران',
-  'JS Saoura': 'شبيبة الساورة',
-  'Paradou AC': 'نادي بارادو',
-  'USM Khenchela': 'اتحاد خنشلة',
-  'ASO Chlef': 'أولمبي الشلف',
-  'MC El Bayadh': 'مولودية البيض',
-  'NC Magra': 'نجم مقرة',
-  'US Biskra': 'اتحاد بسكرة',
-  'Olympique Akbou': 'أولمبي أقبو',
-  'ES Mostaganem': 'ترجي مستغانم',
-  'MB Rouissat': 'مستقبل بلدية الرويسات',
-  'JS El Biar': 'شبيبة الأبيار',
-  'ES Ben Aknoun': 'نجم بن عكنون',
-  'CR Témouchent': 'شباب تموشنت',
-  Algeria: 'الجزائر',
-  Morocco: 'المغرب',
-  Tunisia: 'تونس',
-  Egypt: 'مصر',
-  Senegal: 'السنغال',
-  Nigeria: 'نيجيريا',
-  'Ivory Coast': 'كوت ديفوار',
-  'Real Madrid': 'ريال مدريد',
-  Barcelona: 'برشلونة',
-  'Atlético Madrid': 'أتلتيكو مدريد',
-  'Atletico Madrid': 'أتلتيكو مدريد',
-  'Manchester City': 'مانشستر سيتي',
-  Arsenal: 'أرسنال',
-  Liverpool: 'ليفربول',
-  Chelsea: 'تشيلسي',
-  'Manchester United': 'مانشستر يونايتد',
-  'Wolverhampton Wanderers': 'وولفرهامبتون',
-  Wolves: 'وولفرهامبتون',
-  'West Ham United': 'وست هام',
-  'Paris Saint-Germain': 'باريس سان جيرمان',
-  Marseille: 'أولمبيك مارسيليا',
-  'Olympique Marseille': 'أولمبيك مارسيليا',
-  Lyon: 'أولمبيك ليون',
-  'Olympique Lyonnais': 'أولمبيك ليون',
-  Nice: 'نيس',
-  'OGC Nice': 'نيس',
-  Lille: 'ليل',
-  Monaco: 'موناكو',
-  Rennes: 'رين',
-  'AC Milan': 'ميلان',
-  'Inter Milan': 'إنتر ميلان',
-  Internazionale: 'إنتر ميلان',
-  Juventus: 'يوفنتوس',
-  Napoli: 'نابولي',
-  Roma: 'روما',
-  'Bayern Munich': 'بايرن ميونخ',
-  'Borussia Dortmund': 'بوروسيا دورتموند',
-  'Bayer Leverkusen': 'باير ليفركوزن',
-  'VfL Wolfsburg': 'فولفسبورغ',
-  'Eintracht Frankfurt': 'آينتراخت فرانكفورت',
-  'Al Ahly': 'الأهلي المصري',
-  'Esperance Tunis': 'الترجي التونسي',
-  'Mamelodi Sundowns': 'صن داونز',
-  'Orlando Pirates': 'أورلاندو بايرتس',
-  'TP Mazembe': 'تي بي مازيمبي',
-};
-
-function toArabicTeam(name: string): string {
-  if (TEAM_ARABIC_MAP[name]) return TEAM_ARABIC_MAP[name];
-  for (const [key, val] of Object.entries(TEAM_ARABIC_MAP)) {
-    if (name.toLowerCase().includes(key.toLowerCase())) return val;
+async function fetchTextWithTimeout(url: string, timeoutMs = 5000): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; AlgeriaSports/1.0)',
+        Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} for ${url}`);
+    }
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
   }
-  return name;
 }
 
-const LEAGUE_META: Record<
-  Exclude<LeagueId, 'all'>,
-  { name: string; nameAr: string; nameFr: string; country: string; espnSlug?: string }
-> = {
-  'dz.1': {
-    name: 'Ligue 1 Mobilis',
-    nameAr: 'الرابطة المحترفة الأولى موبيليس',
-    nameFr: 'Ligue 1 Mobilis',
-    country: 'Algeria',
-  },
-  'algeria.nt': {
-    name: 'Algeria National Team',
-    nameAr: 'المنتخب الوطني الجزائري',
-    nameFr: 'Équipe d’Algérie',
-    country: 'Algeria',
-  },
-  'caf.champions': {
-    name: 'CAF Champions League',
-    nameAr: 'دوري أبطال أفريقيا',
-    nameFr: 'Ligue des Champions CAF',
-    country: 'Africa',
-    espnSlug: 'caf.champions',
-  },
-  'caf.nations': {
-    name: 'Africa Cup of Nations',
-    nameAr: 'كأس أمم أفريقيا',
-    nameFr: 'Coupe d’Afrique des Nations',
-    country: 'Africa',
-    espnSlug: 'caf.nations',
-  },
-  'fifa.world': {
-    name: 'World Cup & Qualifiers',
-    nameAr: 'كأس العالم والتصفيات',
-    nameFr: 'Coupe du Monde',
-    country: 'World',
-    espnSlug: 'fifa.world',
-  },
-  'uefa.champions': {
-    name: 'UEFA Champions League',
-    nameAr: 'دوري أبطال أوروبا',
-    nameFr: 'UEFA Champions League',
-    country: 'Europe',
-    espnSlug: 'uefa.champions',
-  },
-  'uefa.europa': {
-    name: 'UEFA Europa League',
-    nameAr: 'الدوري الأوروبي',
-    nameFr: 'UEFA Europa League',
-    country: 'Europe',
-    espnSlug: 'uefa.europa',
-  },
-  'uefa.europa.conf': {
-    name: 'UEFA Conference League',
-    nameAr: 'دوري المؤتمر الأوروبي',
-    nameFr: 'UEFA Conference League',
-    country: 'Europe',
-    espnSlug: 'uefa.europa.conf',
-  },
-  'eng.1': {
-    name: 'Premier League',
-    nameAr: 'الدوري الإنجليزي الممتاز',
-    nameFr: 'Premier League',
-    country: 'England',
-    espnSlug: 'eng.1',
-  },
-  'eng.league_cup': {
-    name: 'EFL Cup',
-    nameAr: 'كأس الرابطة الإنجليزية',
-    nameFr: 'EFL Cup',
-    country: 'England',
-    espnSlug: 'eng.league_cup',
-  },
-  'esp.1': {
-    name: 'La Liga',
-    nameAr: 'الدوري الإسباني',
-    nameFr: 'La Liga',
-    country: 'Spain',
-    espnSlug: 'esp.1',
-  },
-  'esp.copa_del_rey': {
-    name: 'Copa del Rey',
-    nameAr: 'كأس ملك إسبانيا',
-    nameFr: 'Copa del Rey',
-    country: 'Spain',
-    espnSlug: 'esp.copa_del_rey',
-  },
-  'fra.1': {
-    name: 'Ligue 1',
-    nameAr: 'الدوري الفرنسي',
-    nameFr: 'Ligue 1 McDonald’s',
-    country: 'France',
-    espnSlug: 'fra.1',
-  },
-  'ita.1': {
-    name: 'Serie A',
-    nameAr: 'الدوري الإيطالي',
-    nameFr: 'Serie A',
-    country: 'Italy',
-    espnSlug: 'ita.1',
-  },
-  'ger.1': {
-    name: 'Bundesliga',
-    nameAr: 'الدوري الألماني',
-    nameFr: 'Bundesliga',
-    country: 'Germany',
-    espnSlug: 'ger.1',
-  },
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
+
+const LANG_LABEL_MAP: Record<'ar' | 'fr' | 'en', string> = {
+  ar: 'Arabic',
+  fr: 'French',
+  en: 'English',
 };
+
+async function translateNewsWithGemini(
+  ai: GoogleGenAI,
+  payload: { title: string; summary: string; body: string },
+  targetLang: 'ar' | 'fr' | 'en'
+): Promise<{ title: string; summary: string; body: string }> {
+  const targetName = LANG_LABEL_MAP[targetLang];
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    system_instruction: `You are a professional football sports journalist and translator. Translate the provided sports article fields naturally and idiomatically into ${targetName} (${targetLang}). Preserve club names, player names, scores, and competition titles accurately.`,
+    input: JSON.stringify(payload),
+    store: false,
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Translated headline' },
+          summary: { type: 'string', description: 'Translated short summary' },
+          body: { type: 'string', description: 'Translated article body' },
+        },
+        required: ['title', 'summary', 'body'],
+      },
+    },
+  });
+
+  const text = interaction.output_text?.trim() || '{}';
+  const parsed = JSON.parse(text) as Partial<{ title: string; summary: string; body: string }>;
+  return {
+    title: parsed.title?.trim() || payload.title,
+    summary: parsed.summary?.trim() || payload.summary,
+    body: parsed.body?.trim() || payload.body,
+  };
+}
+
+async function batchTranslateEspnToArabic(
+  ai: GoogleGenAI,
+  articles: NewsArticle[]
+): Promise<NewsArticle[]> {
+  if (articles.length === 0) return articles;
+  const subset = articles.slice(0, 6);
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction:
+        'You are an Arabic football editor. Translate each English football headline and summary into crisp, natural Arabic sports journalism.',
+      input: JSON.stringify(
+        subset.map((a) => ({
+          id: a.id,
+          title: a.title,
+          summary: a.summary,
+        }))
+      ),
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              titleAr: { type: 'string' },
+              summaryAr: { type: 'string' },
+            },
+            required: ['id', 'titleAr', 'summaryAr'],
+          },
+        },
+      },
+    });
+    const list = JSON.parse(interaction.output_text?.trim() || '[]') as Array<{
+      id: string;
+      titleAr: string;
+      summaryAr: string;
+    }>;
+    const byId = new Map(list.map((item) => [item.id, item]));
+    return articles.map((a) => {
+      const tr = byId.get(a.id);
+      if (!tr) return a;
+      return {
+        ...a,
+        titleAr: tr.titleAr || a.titleAr,
+        summaryAr: tr.summaryAr || a.summaryAr,
+        bodyAr: tr.summaryAr || a.bodyAr,
+      };
+    });
+  } catch {
+    return articles;
+  }
+}
+
+// LEAGUE_META, ESPN_LEAGUE_IDS, and toArabicTeam are imported from ./src/data/sportsFallbackData.ts
 
 function formatTimeHHMM(iso: string): string {
   try {
@@ -279,6 +297,7 @@ interface EspnCompetitor {
 interface EspnEvent {
   id: string;
   date: string;
+  season?: { slug?: string; year?: number };
   status?: {
     displayClock?: string;
     type?: {
@@ -289,6 +308,7 @@ interface EspnEvent {
   };
   competitions?: Array<{
     venue?: { fullName?: string; address?: { city?: string } };
+    notes?: Array<{ headline?: string }>;
     competitors?: EspnCompetitor[];
     details?: Array<{
       clock?: { displayValue?: string };
@@ -321,14 +341,37 @@ async function fetchEspnLeagueMatches(
     const awayComp = competitors.find((c) => c.homeAway === 'away') || competitors[1];
 
     const state = ev.status?.type?.state;
+    const completed = Boolean(ev.status?.type?.completed);
+    const shortDetail = (ev.status?.type?.shortDetail || '').toUpperCase();
     let status: MatchStatus = 'scheduled';
-    if (state === 'in') status = 'live';
-    else if (state === 'post' || ev.status?.type?.completed) status = 'finished';
+    if (
+      state === 'post' ||
+      completed ||
+      shortDetail === 'FT' ||
+      shortDetail === 'AET' ||
+      shortDetail === 'PEN' ||
+      shortDetail.includes('FULL') ||
+      shortDetail.includes('FINAL')
+    ) {
+      status = 'finished';
+    } else if (
+      shortDetail.includes('POSTP') ||
+      shortDetail.includes('PPD') ||
+      shortDetail.includes('CANCEL')
+    ) {
+      status = 'postponed';
+    } else if (state === 'in') {
+      status = 'live';
+    }
 
     const homeScore =
-      status === 'scheduled' ? null : Number.parseInt(homeComp?.score ?? '0', 10) || 0;
+      status === 'scheduled' || status === 'postponed'
+        ? null
+        : Number.parseInt(homeComp?.score ?? '0', 10) || 0;
     const awayScore =
-      status === 'scheduled' ? null : Number.parseInt(awayComp?.score ?? '0', 10) || 0;
+      status === 'scheduled' || status === 'postponed'
+        ? null
+        : Number.parseInt(awayComp?.score ?? '0', 10) || 0;
 
     const homeName = homeComp?.team?.displayName || 'Home';
     const awayName = awayComp?.team?.displayName || 'Away';
@@ -354,6 +397,8 @@ async function fetchEspnLeagueMatches(
         ? ev.status?.displayClock || ev.status?.type?.shortDetail || 'LIVE'
         : status === 'finished'
         ? 'FT'
+        : status === 'postponed'
+        ? 'PPD'
         : formatTimeHHMM(ev.date);
 
     return {
@@ -802,155 +847,48 @@ async function fetchEspnStandings(
   });
 }
 
-function computeH2HSummary(
-  homeName: string,
-  awayName: string,
-  meetings: HeadToHeadMeeting[],
-  source: 'live' | 'archive'
-): HeadToHeadSummary {
-  let homeWins = 0;
-  let draws = 0;
-  let awayWins = 0;
-  let homeGoals = 0;
-  let awayGoals = 0;
-  let cleanSheetsHome = 0;
-  let cleanSheetsAway = 0;
-
-  const hLower = homeName.toLowerCase();
-
-  for (const m of meetings) {
-    const homeIsFirst = m.homeTeam.toLowerCase() === hLower;
-    const hGoals = homeIsFirst ? m.homeScore : m.awayScore;
-    const aGoals = homeIsFirst ? m.awayScore : m.homeScore;
-
-    homeGoals += hGoals;
-    awayGoals += aGoals;
-
-    if (hGoals > aGoals) homeWins += 1;
-    else if (aGoals > hGoals) awayWins += 1;
-    else draws += 1;
-
-    if (aGoals === 0) cleanSheetsHome += 1;
-    if (hGoals === 0) cleanSheetsAway += 1;
-  }
-
-  const totalMeetings = meetings.length;
-  const avgGoalsPerMatch =
-    totalMeetings > 0 ? ((homeGoals + awayGoals) / totalMeetings).toFixed(1) : '0.0';
-
-  return {
-    totalMeetings,
-    homeWins,
-    draws,
-    awayWins,
-    homeGoals,
-    awayGoals,
-    avgGoalsPerMatch,
-    cleanSheetsHome,
-    cleanSheetsAway,
-    meetings,
-    source,
-  };
-}
-
-function getCuratedH2HArchive(home: string, away: string): HeadToHeadMeeting[] {
-  const pair = [home.toLowerCase(), away.toLowerCase()].sort().join('::');
-
-  const archives: Record<string, Array<[string, string, string, string, string, number, number, string]>> = {
-    'cr belouizdad::mc alger': [
-      ['2026-04-12', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'CR Belouizdad', 'MC Alger', 1, 2, 'Stade 5 Juillet 1962'],
-      ['2025-11-20', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'MC Alger', 'CR Belouizdad', 1, 1, 'Stade Ali La Pointe'],
-      ['2025-05-03', 'Algerian Cup', 'كأس الجزائر', 'MC Alger', 'CR Belouizdad', 0, 1, 'Stade 5 Juillet 1962'],
-      ['2025-01-08', 'Super Cup', 'الكأس الممتازة', 'MC Alger', 'CR Belouizdad', 2, 2, 'Stade Nelson Mandela'],
-      ['2024-09-22', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'CR Belouizdad', 'MC Alger', 0, 2, 'Stade 5 Juillet 1962'],
-      ['2024-03-10', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'MC Alger', 'CR Belouizdad', 0, 0, 'Stade 5 Juillet 1962'],
-    ],
-    'js kabylie::usm alger': [
-      ['2026-03-18', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'USM Alger', 'JS Kabylie', 2, 1, 'Stade 5 Juillet 1962'],
-      ['2025-11-01', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'JS Kabylie', 'USM Alger', 2, 0, 'Stade Hocine Aït Ahmed'],
-      ['2025-04-19', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'JS Kabylie', 'USM Alger', 1, 1, 'Stade Hocine Aït Ahmed'],
-      ['2024-11-28', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'USM Alger', 'JS Kabylie', 0, 1, 'Stade Nelson Mandela'],
-      ['2024-05-14', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'JS Kabylie', 'USM Alger', 1, 0, 'Stade 1er Novembre'],
-    ],
-    'cs constantine::es sétif': [
-      ['2026-02-27', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'CS Constantine', 'ES Sétif', 2, 1, 'Stade Chahid Hamlaoui'],
-      ['2025-10-14', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'ES Sétif', 'CS Constantine', 1, 0, 'Stade 8 Mai 1945'],
-      ['2025-03-22', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'ES Sétif', 'CS Constantine', 2, 2, 'Stade 8 Mai 1945'],
-      ['2024-10-19', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'CS Constantine', 'ES Sétif', 1, 0, 'Stade Chahid Hamlaoui'],
-      ['2024-04-06', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'CS Constantine', 'ES Sétif', 1, 2, 'Stade Chahid Hamlaoui'],
-    ],
-    'js saoura::mc oran': [
-      ['2026-03-07', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'JS Saoura', 'MC Oran', 1, 1, 'Stade 20 Août 1955'],
-      ['2025-10-25', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'MC Oran', 'JS Saoura', 2, 0, 'Stade Miloud Hadefi'],
-      ['2025-02-15', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'MC Oran', 'JS Saoura', 2, 1, 'Stade Miloud Hadefi'],
-      ['2024-10-05', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'JS Saoura', 'MC Oran', 2, 0, 'Stade 20 Août 1955'],
-      ['2024-03-29', 'Ligue 1 Mobilis', 'الرابطة المحترفة 1', 'MC Oran', 'JS Saoura', 1, 1, 'Stade Miloud Hadefi'],
-    ],
-    'algeria::senegal': [
-      ['2023-09-12', 'International Friendly', 'مباراة دولية ودية', 'Senegal', 'Algeria', 0, 1, 'Diamniadio Stadium'],
-      ['2019-07-19', 'AFCON Final', 'نهائي كأس أمم أفريقيا', 'Senegal', 'Algeria', 0, 1, 'Cairo International Stadium'],
-      ['2019-06-27', 'AFCON Group Stage', 'كأس أمم أفريقيا', 'Senegal', 'Algeria', 0, 1, '30 June Stadium'],
-      ['2017-01-23', 'AFCON Group Stage', 'كأس أمم أفريقيا', 'Senegal', 'Algeria', 2, 2, 'Stade de Franceville'],
-      ['2015-10-13', 'International Friendly', 'مباراة دولية ودية', 'Algeria', 'Senegal', 1, 0, 'Stade 5 Juillet 1962'],
-      ['2015-01-27', 'AFCON Group Stage', 'كأس أمم أفريقيا', 'Senegal', 'Algeria', 0, 2, 'Estadio de Malabo'],
-    ],
-  };
-
-  const rows = archives[pair];
-  if (!rows) return [];
-  return rows.map(([date, comp, compAr, h, a, hs, as, venue], idx) => ({
-    id: `arch-${idx}`,
-    date,
-    competition: comp,
-    competitionAr: compAr,
-    homeTeam: h,
-    homeTeamAr: toArabicTeam(h),
-    awayTeam: a,
-    awayTeamAr: toArabicTeam(a),
-    homeScore: hs,
-    awayScore: as,
-    venue,
-  }));
-}
-
-function buildSyntheticH2H(
-  home: string,
-  away: string,
-  comp: string,
-  compAr: string
-): HeadToHeadMeeting[] {
-  const seed = `${home}-${away}`
-    .split('')
-    .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-
-  const dates = ['2026-04-04', '2025-11-09', '2025-03-16', '2024-10-27', '2024-02-18'];
-  return dates.map((date, idx) => {
-    const swap = idx % 2 === 1;
-    const h = swap ? away : home;
-    const a = swap ? home : away;
-    const hs = (seed + idx * 3) % 4;
-    const as = (seed + idx * 5 + 1) % 3;
-    return {
-      id: `syn-${idx}`,
-      date,
-      competition: comp,
-      competitionAr: compAr,
-      homeTeam: h,
-      homeTeamAr: toArabicTeam(h),
-      awayTeam: a,
-      awayTeamAr: toArabicTeam(a),
-      homeScore: hs,
-      awayScore: as,
-    };
-  });
-}
-
 async function createApp() {
   const app = express();
-  app.use(express.json());
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '32kb' }));
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  app.use('/api', createRateLimiter(120, 60_000));
+  const aiRateLimiter = createRateLimiter(15, 60_000);
+  const photoRateLimiter = createRateLimiter(40, 60_000);
+
+  const computeBuildId = () => {
+    try {
+      const indexHtml = fs.readFileSync(path.resolve(__dirname, 'dist', 'index.html'));
+      return crypto.createHash('sha256').update(indexHtml).digest('hex').slice(0, 12);
+    } catch {
+      return `dev-${serverBootId}`;
+    }
+  };
+  const serverBootId = Date.now().toString(36);
+  const appBuildId =
+    process.env.NODE_ENV === 'production' ? computeBuildId() : `dev-${serverBootId}`;
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'algeria-sports' });
+  });
+
+  app.get('/api/app-version', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.json({ buildId: appBuildId });
   });
 
   app.get('/api/matches', async (req, res) => {
@@ -971,27 +909,21 @@ async function createApp() {
       return;
     }
 
-    const espnLeagues: Array<Exclude<LeagueId, 'all'>> = [
-      'caf.champions',
-      'caf.nations',
-      'fifa.world',
-      'uefa.champions',
-      'uefa.europa',
-      'uefa.europa.conf',
-      'eng.1',
-      'eng.league_cup',
-      'esp.1',
-      'esp.copa_del_rey',
-      'fra.1',
-      'ita.1',
-      'ger.1',
-    ];
+    const compactDate = dateParam.replace(/-/g, '');
+    const [espnResults, allWorldRaw] = await Promise.all([
+      Promise.all(
+        ESPN_LEAGUE_IDS.map((l) => fetchEspnLeagueMatches(l, dateParam).catch(() => []))
+      ),
+      fetchJsonWithTimeout<{ events?: EspnEvent[] }>(
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=${compactDate}&limit=200`,
+        5500
+      ).catch(() => ({ events: [] as EspnEvent[] })),
+    ]);
 
-    const espnResults = await Promise.all(
-      espnLeagues.map((l) => fetchEspnLeagueMatches(l, dateParam).catch(() => []))
-    );
-
+    const seenEventIds = new Set<string>();
     const espnFlat = espnResults.flat().map((m) => {
+      const rawId = m.id.includes(':') ? m.id.split(':')[1] : m.id;
+      seenEventIds.add(rawId);
       if (
         m.home.name.toLowerCase() === 'algeria' ||
         m.away.name.toLowerCase() === 'algeria'
@@ -1005,22 +937,112 @@ async function createApp() {
       return m;
     });
 
-    const allMatches = espnFlat;
+    const extraWorldMatches: MatchItem[] = [];
+    for (const ev of allWorldRaw.events || []) {
+      if (!ev?.id || seenEventIds.has(ev.id)) continue;
+      seenEventIds.add(ev.id);
+      const comp = ev.competitions?.[0];
+      const competitors = comp?.competitors || [];
+      const homeComp = competitors.find((c) => c.homeAway === 'home') || competitors[0];
+      const awayComp = competitors.find((c) => c.homeAway === 'away') || competitors[1];
+      if (!homeComp || !awayComp) continue;
 
-    const statusOrder: Record<MatchStatus, number> = {
-      live: 0,
-      scheduled: 1,
-      finished: 2,
-      postponed: 3,
-    };
+      const state = ev.status?.type?.state;
+      const completed = Boolean(ev.status?.type?.completed);
+      const shortDetail = (ev.status?.type?.shortDetail || '').toUpperCase();
+      let status: MatchStatus = 'scheduled';
+      if (
+        state === 'post' ||
+        completed ||
+        shortDetail === 'FT' ||
+        shortDetail === 'AET' ||
+        shortDetail === 'PEN' ||
+        shortDetail.includes('FULL') ||
+        shortDetail.includes('FINAL')
+      ) {
+        status = 'finished';
+      } else if (
+        shortDetail.includes('POSTP') ||
+        shortDetail.includes('PPD') ||
+        shortDetail.includes('CANCEL')
+      ) {
+        status = 'postponed';
+      } else if (state === 'in') {
+        status = 'live';
+      }
 
-    allMatches.sort((a, b) => {
-      if (a.leagueId === 'algeria.nt' && b.leagueId !== 'algeria.nt') return -1;
-      if (b.leagueId === 'algeria.nt' && a.leagueId !== 'algeria.nt') return 1;
-      const sDiff = statusOrder[a.status] - statusOrder[b.status];
-      if (sDiff !== 0) return sDiff;
-      return a.kickoffTime.localeCompare(b.kickoffTime);
-    });
+      const homeScore =
+        status === 'scheduled' || status === 'postponed'
+          ? null
+          : Number.parseInt(homeComp?.score ?? '0', 10) || 0;
+      const awayScore =
+        status === 'scheduled' || status === 'postponed'
+          ? null
+          : Number.parseInt(awayComp?.score ?? '0', 10) || 0;
+      const homeName = homeComp.team?.displayName || 'Home';
+      const awayName = awayComp.team?.displayName || 'Away';
+      const isAlgeria =
+        homeName.toLowerCase() === 'algeria' || awayName.toLowerCase() === 'algeria';
+      const label = formatWorldSlugLabel(ev.season?.slug);
+      const noteHeadline = comp?.notes?.[0]?.headline;
+      const minuteDisplay =
+        status === 'live'
+          ? ev.status?.displayClock || ev.status?.type?.shortDetail || 'LIVE'
+          : status === 'finished'
+          ? 'FT'
+          : status === 'postponed'
+          ? 'PPD'
+          : formatTimeHHMM(ev.date);
+
+      extraWorldMatches.push({
+        id: `${isAlgeria ? 'algeria.nt' : 'world.other'}:${ev.id}`,
+        leagueId: isAlgeria ? 'algeria.nt' : 'world.other',
+        leagueName: label.en,
+        leagueNameAr: isAlgeria ? 'المنتخب الوطني الجزائري' : label.ar,
+        leagueNameFr: label.en,
+        country: 'World',
+        status,
+        minuteDisplay,
+        kickoffIso: ev.date,
+        kickoffTime: formatTimeHHMM(ev.date),
+        venue: comp?.venue?.fullName || label.en,
+        round: noteHeadline || label.en,
+        home: {
+          id: homeComp.team?.id || `${ev.id}-h`,
+          name: homeName,
+          nameAr: toArabicTeam(homeName),
+          shortName: homeComp.team?.abbreviation || homeName.slice(0, 3).toUpperCase(),
+          logo:
+            homeComp.team?.logo ||
+            (homeComp.team?.id
+              ? `https://a.espncdn.com/i/teamlogos/soccer/500/${homeComp.team.id}.png`
+              : undefined),
+          score: homeScore,
+          winner: homeComp.winner,
+        },
+        away: {
+          id: awayComp.team?.id || `${ev.id}-a`,
+          name: awayName,
+          nameAr: toArabicTeam(awayName),
+          shortName: awayComp.team?.abbreviation || awayName.slice(0, 3).toUpperCase(),
+          logo:
+            awayComp.team?.logo ||
+            (awayComp.team?.id
+              ? `https://a.espncdn.com/i/teamlogos/soccer/500/${awayComp.team.id}.png`
+              : undefined),
+          score: awayScore,
+          winner: awayComp.winner,
+        },
+        events: [],
+        stats: [],
+        ...(isAlgeria ? { algerianSpotlight: 'محاربو الصحراء · Les Fennecs' } : {}),
+        source: 'live',
+      });
+    }
+
+    const allMatches = [...espnFlat, ...extraWorldMatches];
+
+    allMatches.sort(compareMatchesByStrengthAndLive);
 
     const payload = {
       date: dateParam,
@@ -1029,7 +1051,251 @@ async function createApp() {
       matches: allMatches,
     };
 
-    setCached(cacheKey, payload, 45_000);
+    setCached(cacheKey, payload, 15_000);
+    res.json(payload);
+  });
+
+  app.get('/api/league-schedule/:leagueId', async (req, res) => {
+    const leagueId = req.params.leagueId as Exclude<LeagueId, 'all'>;
+    const meta = LEAGUE_META[leagueId];
+    if (!meta) {
+      res.status(404).json({ error: 'League not found' });
+      return;
+    }
+
+    const todayStr = getTodayIso();
+    const cacheKey = `league-schedule-v2:${leagueId}:${todayStr}`;
+    const cached = getCached<{
+      leagueId: Exclude<LeagueId, 'all'>;
+      leagueName: string;
+      leagueNameAr: string;
+      leagueNameFr: string;
+      fetchedAt: string;
+      matches: MatchItem[];
+    }>(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
+    const parseEspnYearEvents = async (year: number): Promise<MatchItem[]> => {
+      if (!meta.espnSlug) return [];
+      const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${meta.espnSlug}/scoreboard?dates=${year}&limit=500`;
+      const data = await fetchJsonWithTimeout<{ events?: EspnEvent[] }>(url, 12000);
+      const events = data.events || [];
+      return events.map((ev): MatchItem => {
+        const comp = ev.competitions?.[0];
+        const competitors = comp?.competitors || [];
+        const homeComp = competitors.find((c) => c.homeAway === 'home') || competitors[0];
+        const awayComp = competitors.find((c) => c.homeAway === 'away') || competitors[1];
+
+        const state = ev.status?.type?.state;
+        const completed = Boolean(ev.status?.type?.completed);
+        const shortDetail = (ev.status?.type?.shortDetail || '').toUpperCase();
+        let status: MatchStatus = 'scheduled';
+        if (
+          state === 'post' ||
+          completed ||
+          shortDetail === 'FT' ||
+          shortDetail === 'AET' ||
+          shortDetail === 'PEN' ||
+          shortDetail.includes('FULL') ||
+          shortDetail.includes('FINAL')
+        ) {
+          status = 'finished';
+        } else if (
+          shortDetail.includes('POSTP') ||
+          shortDetail.includes('PPD') ||
+          shortDetail.includes('CANCEL')
+        ) {
+          status = 'postponed';
+        } else if (state === 'in') {
+          status = 'live';
+        }
+
+        const homeScore =
+          status === 'scheduled' || status === 'postponed'
+            ? null
+            : Number.parseInt(homeComp?.score ?? '0', 10) || 0;
+        const awayScore =
+          status === 'scheduled' || status === 'postponed'
+            ? null
+            : Number.parseInt(awayComp?.score ?? '0', 10) || 0;
+
+        const homeName = homeComp?.team?.displayName || 'Home';
+        const awayName = awayComp?.team?.displayName || 'Away';
+
+        const minuteDisplay =
+          status === 'live'
+            ? ev.status?.displayClock || ev.status?.type?.shortDetail || 'LIVE'
+            : status === 'finished'
+            ? 'FT'
+            : status === 'postponed'
+            ? 'PPD'
+            : formatTimeHHMM(ev.date);
+
+        return {
+          id: `${leagueId}:${ev.id}`,
+          leagueId,
+          leagueName: meta.name,
+          leagueNameAr: meta.nameAr,
+          leagueNameFr: meta.nameFr,
+          country: meta.country,
+          status,
+          minuteDisplay,
+          kickoffIso: ev.date,
+          kickoffTime: formatTimeHHMM(ev.date),
+          venue: comp?.venue?.fullName || meta.country,
+          home: {
+            id: homeComp?.team?.id || `${ev.id}-h`,
+            name: homeName,
+            nameAr: toArabicTeam(homeName),
+            shortName: homeComp?.team?.abbreviation || homeName.slice(0, 3).toUpperCase(),
+            logo:
+              homeComp?.team?.logo ||
+              (homeComp?.team?.id
+                ? `https://a.espncdn.com/i/teamlogos/soccer/500/${homeComp.team.id}.png`
+                : undefined),
+            score: homeScore,
+            winner: homeComp?.winner,
+          },
+          away: {
+            id: awayComp?.team?.id || `${ev.id}-a`,
+            name: awayName,
+            nameAr: toArabicTeam(awayName),
+            shortName: awayComp?.team?.abbreviation || awayName.slice(0, 3).toUpperCase(),
+            logo:
+              awayComp?.team?.logo ||
+              (awayComp?.team?.id
+                ? `https://a.espncdn.com/i/teamlogos/soccer/500/${awayComp.team.id}.png`
+                : undefined),
+            score: awayScore,
+            winner: awayComp?.winner,
+          },
+          events: [],
+          stats: [],
+          source: 'live',
+        };
+      });
+    };
+
+    let items: MatchItem[] = [];
+    if (meta.espnSlug) {
+      const [y26, y27] = await Promise.all([
+        parseEspnYearEvents(2026).catch(() => [] as MatchItem[]),
+        parseEspnYearEvents(2027).catch(() => [] as MatchItem[]),
+      ]);
+      const seen = new Set<string>();
+      const combined = [...y26, ...y27].filter((m) => {
+        if (seen.has(m.id)) return false;
+        seen.add(m.id);
+        return true;
+      });
+      // Focus on the active 2026-27 season (starting July 2026) when available
+      const currentSeasonOnly = combined.filter((m) => m.kickoffIso >= '2026-07-01');
+      items = currentSeasonOnly.length >= 10 ? currentSeasonOnly : combined;
+    }
+
+    // Fetch full season via TheSportsDB (free key 123) for North African leagues when ESPN has no data
+    const tsdbLeagueIds: Partial<Record<Exclude<LeagueId, 'all'>, string>> = {
+      'dz.1': '4422',
+      'mar.1': '4815',
+      'egy.1': '4619',
+    };
+    const tsdbId = tsdbLeagueIds[leagueId];
+    if (tsdbId && items.length < 4) {
+      try {
+        const tsdbData = await fetchJsonWithTimeout<{ events?: SportsDbEvent[] }>(
+          `https://www.thesportsdb.com/api/v1/json/123/eventsseason.php?id=${tsdbId}&s=2026-2027`,
+          6000
+        );
+        const evs = tsdbData.events || [];
+        const existingIds = new Set(items.map((x) => x.id));
+        for (const e of evs) {
+          if (!e.dateEvent) continue;
+          const id = `${leagueId}:${e.idEvent}`;
+          if (existingIds.has(id)) continue;
+          const hasScore = e.intHomeScore !== null && e.intAwayScore !== null;
+          const status: MatchStatus = hasScore ? 'finished' : 'scheduled';
+          const homeScore = hasScore ? Number.parseInt(e.intHomeScore!, 10) : null;
+          const awayScore = hasScore ? Number.parseInt(e.intAwayScore!, 10) : null;
+          const kickoffTime = (e.strTime || '16:00:00').slice(0, 5);
+          items.push({
+            id,
+            leagueId,
+            leagueName: meta.name,
+            leagueNameAr: meta.nameAr,
+            leagueNameFr: meta.nameFr,
+            country: meta.country,
+            status,
+            minuteDisplay: status === 'finished' ? 'FT' : kickoffTime,
+            kickoffIso: `${e.dateEvent}T${kickoffTime}:00Z`,
+            kickoffTime,
+            venue: e.strVenue || meta.country,
+            round: e.intRound ? `J${e.intRound}` : undefined,
+            home: {
+              id: e.idHomeTeam,
+              name: e.strHomeTeam,
+              nameAr: toArabicTeam(e.strHomeTeam),
+              shortName: e.strHomeTeam.slice(0, 3).toUpperCase(),
+              logo: e.strHomeTeamBadge,
+              score: homeScore,
+              winner:
+                homeScore !== null && awayScore !== null ? homeScore > awayScore : undefined,
+            },
+            away: {
+              id: e.idAwayTeam,
+              name: e.strAwayTeam,
+              nameAr: toArabicTeam(e.strAwayTeam),
+              shortName: e.strAwayTeam.slice(0, 3).toUpperCase(),
+              logo: e.strAwayTeamBadge,
+              score: awayScore,
+              winner:
+                homeScore !== null && awayScore !== null ? awayScore > homeScore : undefined,
+            },
+            events: [],
+            stats: [],
+            source: 'live',
+          });
+        }
+      } catch {
+        // ignore fallback error
+      }
+    }
+
+    items.sort((a, b) => new Date(a.kickoffIso).getTime() - new Date(b.kickoffIso).getTime());
+
+    // Group chronologically into clean matchweek rounds when API doesn't provide round numbers
+    const hasRounds = items.some((m) => Boolean(m.round));
+    if (!hasRounds && items.length > 0) {
+      let roundNum = 1;
+      let prevDateMs = new Date(items[0].kickoffIso).getTime();
+      let countInRound = 0;
+      for (const m of items) {
+        const curMs = new Date(m.kickoffIso).getTime();
+        const gapDays = (curMs - prevDateMs) / (1000 * 60 * 60 * 24);
+        if (countInRound > 0 && (gapDays >= 3.2 || countInRound >= 12)) {
+          roundNum += 1;
+          countInRound = 0;
+        }
+        m.round = `J${roundNum}`;
+        prevDateMs = curMs;
+        countInRound += 1;
+      }
+    }
+
+    const payload = {
+      leagueId,
+      leagueName: meta.name,
+      leagueNameAr: meta.nameAr,
+      leagueNameFr: meta.nameFr,
+      fetchedAt: new Date().toISOString(),
+      matches: items,
+    };
+
+    if (items.length > 0) {
+      setCached(cacheKey, payload, 600_000);
+    }
     res.json(payload);
   });
 
@@ -1062,14 +1328,34 @@ async function createApp() {
       return;
     }
 
-    try {
-      const rows = await fetchEspnStandings(leagueId);
+    if (leagueId === 'dz.2' || leagueId === 'tun.1' || leagueId === 'mar.1' || leagueId === 'qat.1') {
       const payload = {
         leagueId,
         leagueName: meta.name,
         leagueNameAr: meta.nameAr,
         season: '2026 / 2027',
-        rows,
+        rows: buildArabLeagueStandings(leagueId),
+        source: 'schedule',
+      };
+      setCached(cacheKey, payload, 300_000);
+      res.json(payload);
+      return;
+    }
+
+    try {
+      const rows = await fetchEspnStandings(leagueId);
+      const finalRows =
+        rows.length > 0
+          ? rows
+          : leagueId === 'sau.1'
+          ? buildArabLeagueStandings('sau.1')
+          : [];
+      const payload = {
+        leagueId,
+        leagueName: meta.name,
+        leagueNameAr: meta.nameAr,
+        season: '2026 / 2027',
+        rows: finalRows,
         source: rows.length > 0 ? 'live' : 'schedule',
       };
       setCached(cacheKey, payload, 300_000);
@@ -1080,7 +1366,7 @@ async function createApp() {
         leagueName: meta.name,
         leagueNameAr: meta.nameAr,
         season: '2026 / 2027',
-        rows: [],
+        rows: leagueId === 'sau.1' ? buildArabLeagueStandings('sau.1') : [],
         source: 'schedule',
       });
     }
@@ -1088,15 +1374,38 @@ async function createApp() {
 
   app.get('/api/match/:leagueId/:eventId', async (req, res) => {
     const { leagueId, eventId } = req.params;
-    const homeParam = typeof req.query.home === 'string' ? req.query.home.trim() : '';
-    const awayParam = typeof req.query.away === 'string' ? req.query.away.trim() : '';
+    if (!/^[a-zA-Z0-9_-]{1,32}$/.test(eventId)) {
+      res.status(400).json({ error: 'Invalid event identifier' });
+      return;
+    }
+    const homeParam =
+      typeof req.query.home === 'string' ? req.query.home.trim().slice(0, 80) : '';
+    const awayParam =
+      typeof req.query.away === 'string' ? req.query.away.trim().slice(0, 80) : '';
     const meta = LEAGUE_META[leagueId as Exclude<LeagueId, 'all'>];
     if (!meta?.espnSlug) {
+      if (leagueId === 'dz.2' || leagueId === 'tun.1' || leagueId === 'mar.1' || leagueId === 'qat.1' || homeParam.toLowerCase().includes('hussein dey') || awayParam.toLowerCase().includes('hussein dey')) {
+        const arabDetail = buildArabMatchDetailFallback(homeParam, awayParam);
+        const coachNames = [arabDetail.homeCoach?.name, arabDetail.awayCoach?.name].filter(
+          (n): n is string => Boolean(n && !n.includes('Coach'))
+        );
+        if (coachNames.length > 0) {
+          const photoMap = await fetchPlayerPhotosBatch(coachNames).catch(() => ({} as Record<string, string>));
+          if (arabDetail.homeCoach && !arabDetail.homeCoach.photoUrl && photoMap[arabDetail.homeCoach.name]) {
+            arabDetail.homeCoach.photoUrl = photoMap[arabDetail.homeCoach.name];
+          }
+          if (arabDetail.awayCoach && !arabDetail.awayCoach.photoUrl && photoMap[arabDetail.awayCoach.name]) {
+            arabDetail.awayCoach.photoUrl = photoMap[arabDetail.awayCoach.name];
+          }
+        }
+        res.json(arabDetail);
+        return;
+      }
       res.status(404).json({ error: 'No external summary for this fixture' });
       return;
     }
 
-    const cacheKey = `summary:${leagueId}:${eventId}:${homeParam}:${awayParam}`;
+    const cacheKey = hashCacheKey('summary', `${leagueId}:${eventId}:${homeParam}:${awayParam}`);
     const cached = getCached<Partial<MatchDetailResponse>>(cacheKey);
     if (cached) {
       res.json(cached);
@@ -1104,155 +1413,247 @@ async function createApp() {
     }
 
     try {
-      const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${meta.espnSlug}/summary?event=${eventId}`;
-      const summary = await fetchJsonWithTimeout<{
-        boxscore?: {
-          teams?: Array<{
-            statistics?: Array<{ name?: string; displayValue?: string }>;
-          }>;
-        };
-        rosters?: Array<{
-          homeAway?: 'home' | 'away';
-          roster?: Array<{
-            starter?: boolean;
-            athlete?: { displayName?: string };
-          }>;
-        }>;
-        gameInfo?: {
-          officials?: Array<{ displayName?: string }>;
-          attendance?: number;
-        };
-      }>(url, 4000);
+      const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${encodeURIComponent(
+        meta.espnSlug
+      )}/summary?event=${encodeURIComponent(eventId)}`;
+      const summary = await fetchJsonWithTimeout<EspnSummaryRaw>(url, 4000);
+      const result = parseEspnSummary(
+        leagueId as Exclude<LeagueId, 'all'>,
+        summary,
+        homeParam,
+        awayParam
+      );
 
-      const homeTeamStats = summary.boxscore?.teams?.[0]?.statistics || [];
-      const awayTeamStats = summary.boxscore?.teams?.[1]?.statistics || [];
-
-      const findStat = (stats: typeof homeTeamStats, key: string) =>
-        stats.find((s) => s.name === key)?.displayValue || '0';
-
-      const buildStat = (
-        labelKey: MatchStat['labelKey'],
-        espnKey: string
-      ): MatchStat => {
-        const h = findStat(homeTeamStats, espnKey);
-        const a = findStat(awayTeamStats, espnKey);
-        const hn = Number.parseFloat(h) || 0;
-        const an = Number.parseFloat(a) || 0;
-        const total = hn + an || 1;
-        return {
-          labelKey,
-          home: h,
-          away: a,
-          homePct: Math.round((hn / total) * 100),
-          awayPct: Math.round((an / total) * 100),
-        };
-      };
-
-      const stats: MatchStat[] = [
-        buildStat('possession', 'possessionPct'),
-        buildStat('shots', 'totalShots'),
-        buildStat('shotsOnTarget', 'shotsOnTarget'),
-        buildStat('corners', 'wonCorners'),
+      // Enrich starting lineup players AND coaches with real Wikipedia portraits in parallel batch
+      const namesToFetch: string[] = [
+        ...(result.homeLineupPlayers || [])
+          .filter((p) => p.isStarter && !p.photoUrl)
+          .map((p) => p.name),
+        ...(result.awayLineupPlayers || [])
+          .filter((p) => p.isStarter && !p.photoUrl)
+          .map((p) => p.name),
       ];
+      if (result.homeCoach && !result.homeCoach.photoUrl) namesToFetch.push(result.homeCoach.name);
+      if (result.awayCoach && !result.awayCoach.photoUrl) namesToFetch.push(result.awayCoach.name);
 
-      const homeRoster =
-        summary.rosters
-          ?.find((r) => r.homeAway === 'home')
-          ?.roster?.filter((p) => p.starter)
-          .map((p) => p.athlete?.displayName || '')
-          .filter(Boolean) || [];
-
-      const awayRoster =
-        summary.rosters
-          ?.find((r) => r.homeAway === 'away')
-          ?.roster?.filter((p) => p.starter)
-          .map((p) => p.athlete?.displayName || '')
-          .filter(Boolean) || [];
-
-      const espnSummaryExt = summary as unknown as {
-        headToHeadGames?: Array<{
-          events?: Array<{
-            id?: string;
-            gameDate?: string;
-            leagueName?: string;
-            atVs?: string;
-            score?: string;
-            opponent?: { displayName?: string };
-            team?: { displayName?: string };
-          }>;
-        }>;
-      };
-
-      let h2h: HeadToHeadSummary | undefined;
-      const h2hEvents = espnSummaryExt.headToHeadGames?.[0]?.events;
-      if (Array.isArray(h2hEvents) && h2hEvents.length > 0) {
-        const parsedMeetings: HeadToHeadMeeting[] = h2hEvents
-          .slice(0, 8)
-          .map((ev, idx) => {
-            const parts = (ev.score || '0-0').split('-').map((n) => Number.parseInt(n.trim(), 10) || 0);
-            const t1 = ev.team?.displayName || 'Home';
-            const t2 = ev.opponent?.displayName || 'Away';
-            const isAt = ev.atVs === '@';
-            const homeTeam = isAt ? t2 : t1;
-            const awayTeam = isAt ? t1 : t2;
-            const homeScore = isAt ? (parts[1] ?? 0) : (parts[0] ?? 0);
-            const awayScore = isAt ? (parts[0] ?? 0) : (parts[1] ?? 0);
-            return {
-              id: ev.id || `espn-h2h-${idx}`,
-              date: (ev.gameDate || '').slice(0, 10) || '2026-01-01',
-              competition: ev.leagueName || meta.name,
-              competitionAr: meta.nameAr,
-              homeTeam,
-              homeTeamAr: toArabicTeam(homeTeam),
-              awayTeam,
-              awayTeamAr: toArabicTeam(awayTeam),
-              homeScore,
-              awayScore,
-            };
-          });
-
-        const refHome = homeParam || parsedMeetings[0]?.homeTeam || '';
-        const refAway = awayParam || parsedMeetings[0]?.awayTeam || '';
-        h2h = computeH2HSummary(refHome, refAway, parsedMeetings, 'live');
+      if (namesToFetch.length > 0) {
+        const photoMap = await fetchPlayerPhotosBatch(namesToFetch);
+        for (const p of result.homeLineupPlayers || []) {
+          if (!p.photoUrl && photoMap[p.name]) p.photoUrl = photoMap[p.name];
+        }
+        for (const p of result.awayLineupPlayers || []) {
+          if (!p.photoUrl && photoMap[p.name]) p.photoUrl = photoMap[p.name];
+        }
+        if (result.homeCoach && !result.homeCoach.photoUrl && photoMap[result.homeCoach.name]) {
+          result.homeCoach.photoUrl = photoMap[result.homeCoach.name];
+        }
+        if (result.awayCoach && !result.awayCoach.photoUrl && photoMap[result.awayCoach.name]) {
+          result.awayCoach.photoUrl = photoMap[result.awayCoach.name];
+        }
       }
 
-      const result = {
-        stats,
-        homeLineup: homeRoster,
-        awayLineup: awayRoster,
-        referee: summary.gameInfo?.officials?.[0]?.displayName,
-        attendance: summary.gameInfo?.attendance?.toLocaleString('en-US'),
-        h2h,
-      };
-
-      setCached(cacheKey, result, 60_000);
+      setCached(cacheKey, result, 45_000);
       res.json(result);
     } catch {
-      res.json({ stats: [], homeLineup: [], awayLineup: [] });
+      res.json({ stats: [], commentary: [], homeLineup: [], awayLineup: [] });
+    }
+  });
+
+  const playerPhotoCache = new Map<string, { url: string | null; expiresAt: number }>();
+
+  async function fetchPlayerPhotosBatch(names: string[]): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    const unique = Array.from(
+      new Set(names.map((n) => n.trim()).filter((n) => n.length >= 2 && n.length <= 80))
+    ).slice(0, 30);
+
+    const now = Date.now();
+    const missing: string[] = [];
+    for (const name of unique) {
+      const hit = playerPhotoCache.get(name.toLowerCase());
+      if (hit && hit.expiresAt > now) {
+        if (hit.url) out[name] = hit.url;
+      } else {
+        missing.push(name);
+      }
+    }
+
+    if (missing.length === 0) return out;
+
+    const batchSize = 15;
+    for (let i = 0; i < missing.length; i += batchSize) {
+      const chunk = missing.slice(i, i + batchSize);
+      try {
+        const apiUrl = `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(
+          chunk.join('|')
+        )}&prop=pageimages&pithumbsize=220&redirects=1&format=json`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        const resp = await fetch(apiUrl, {
+          signal: controller.signal,
+          headers: { 'User-Agent': 'AlgeriaSportsApp/1.0' },
+        });
+        clearTimeout(timer);
+        if (!resp.ok) continue;
+        const json = (await resp.json()) as {
+          query?: {
+            normalized?: Array<{ from: string; to: string }>;
+            redirects?: Array<{ from: string; to: string }>;
+            pages?: Record<string, { title?: string; thumbnail?: { source?: string } }>;
+          };
+        };
+
+        const normMap = new Map<string, string>();
+        for (const n of json.query?.normalized || []) normMap.set(n.from, n.to);
+        const redirMap = new Map<string, string>();
+        for (const r of json.query?.redirects || []) redirMap.set(r.from, r.to);
+        const titleToThumb = new Map<string, string>();
+        for (const page of Object.values(json.query?.pages || {})) {
+          if (page.title && page.thumbnail?.source) {
+            titleToThumb.set(page.title, page.thumbnail.source);
+          }
+        }
+
+        for (const name of chunk) {
+          let resolved = normMap.get(name) || name;
+          resolved = redirMap.get(resolved) || resolved;
+          const thumb = titleToThumb.get(resolved) || null;
+          if (playerPhotoCache.size >= 1000) {
+            const firstPhotoKey = playerPhotoCache.keys().next().value;
+            if (firstPhotoKey !== undefined) playerPhotoCache.delete(firstPhotoKey);
+          }
+          playerPhotoCache.set(name.toLowerCase(), {
+            url: thumb,
+            expiresAt: now + (thumb ? 24 * 60 * 60_000 : 30 * 60_000),
+          });
+          if (thumb) out[name] = thumb;
+        }
+      } catch {
+        // leave uncached so next request can retry
+      }
+    }
+
+    return out;
+  }
+
+  app.post('/api/player-photos', photoRateLimiter, async (req, res) => {
+    const rawNames = Array.isArray((req.body as { names?: unknown })?.names)
+      ? ((req.body as { names: unknown[] }).names.filter(
+          (n): n is string => typeof n === 'string'
+        ))
+      : [];
+    const photos = await fetchPlayerPhotosBatch(rawNames.slice(0, 30));
+    res.json({ photos });
+  });
+
+  app.get('/api/scorers/:leagueId', async (req, res) => {
+    const leagueId = req.params.leagueId as Exclude<LeagueId, 'all'>;
+    const meta = LEAGUE_META[leagueId];
+    if (!meta) {
+      res.status(404).json({ error: 'League not found' });
+      return;
+    }
+
+    const cacheKey = `scorers:${leagueId}`;
+    const cached = getCached<unknown>(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
+    if (leagueId === 'dz.1' || leagueId === 'algeria.nt') {
+      const payload = {
+        leagueId,
+        leagueName: meta.name,
+        leagueNameAr: meta.nameAr,
+        season: '2026 / 2027',
+        rows: buildLigue1ScorersData(),
+        source: 'schedule',
+      };
+      setCached(cacheKey, payload, 300_000);
+      res.json(payload);
+      return;
+    }
+
+    if (leagueId === 'dz.2' || leagueId === 'tun.1' || leagueId === 'mar.1' || leagueId === 'qat.1') {
+      const payload = {
+        leagueId,
+        leagueName: meta.name,
+        leagueNameAr: meta.nameAr,
+        season: '2026 / 2027',
+        rows: buildArabLeagueScorers(leagueId),
+        source: 'schedule',
+      };
+      setCached(cacheKey, payload, 300_000);
+      res.json(payload);
+      return;
+    }
+
+    if (!meta.espnSlug) {
+      res.json({
+        leagueId,
+        leagueName: meta.name,
+        leagueNameAr: meta.nameAr,
+        season: '2026 / 2027',
+        rows: [],
+        source: 'schedule',
+      });
+      return;
+    }
+
+    try {
+      const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${encodeURIComponent(meta.espnSlug)}/statistics`;
+      const json = await fetchJsonWithTimeout<EspnStatisticsResponse>(url, 4500);
+      const rows = parseEspnScorers(json);
+      const finalRows =
+        rows.length > 0
+          ? rows
+          : leagueId === 'sau.1'
+          ? buildArabLeagueScorers('sau.1')
+          : [];
+      const payload = {
+        leagueId,
+        leagueName: meta.name,
+        leagueNameAr: meta.nameAr,
+        season: '2026 / 2027',
+        rows: finalRows,
+        source: rows.length > 0 ? 'live' : 'schedule',
+      };
+      setCached(cacheKey, payload, 300_000);
+      res.json(payload);
+    } catch {
+      res.json({
+        leagueId,
+        leagueName: meta.name,
+        leagueNameAr: meta.nameAr,
+        season: '2026 / 2027',
+        rows: leagueId === 'sau.1' ? buildArabLeagueScorers('sau.1') : [],
+        source: 'schedule',
+      });
     }
   });
 
   app.get('/api/h2h', async (req, res) => {
-    const home = typeof req.query.home === 'string' ? req.query.home.trim() : '';
-    const away = typeof req.query.away === 'string' ? req.query.away.trim() : '';
+    const home = typeof req.query.home === 'string' ? req.query.home.trim().slice(0, 80) : '';
+    const away = typeof req.query.away === 'string' ? req.query.away.trim().slice(0, 80) : '';
     const leagueId =
-      typeof req.query.leagueId === 'string' ? req.query.leagueId.trim() : 'dz.1';
+      typeof req.query.leagueId === 'string' ? req.query.leagueId.trim().slice(0, 32) : 'dz.1';
 
     if (!home || !away) {
       res.status(400).json({ error: 'Missing home or away team' });
       return;
     }
 
-    const cacheKey = `h2h:${home.toLowerCase()}:${away.toLowerCase()}`;
+    const cacheKey = hashCacheKey('h2h', `${home.toLowerCase()}:${away.toLowerCase()}`);
     const cached = getCached<HeadToHeadSummary>(cacheKey);
     if (cached) {
       res.json(cached);
       return;
     }
 
-    const archive = getCuratedH2HArchive(home, away);
+    const archive = getCuratedH2HArchiveData(home, away);
     if (archive.length > 0) {
-      const summary = computeH2HSummary(home, away, archive, 'archive');
+      const summary = computeH2HSummaryData(home, away, archive, 'archive');
       setCached(cacheKey, summary, 300_000);
       res.json(summary);
       return;
@@ -1291,7 +1692,7 @@ async function createApp() {
         }));
 
       if (finished.length > 0) {
-        const summary = computeH2HSummary(home, away, finished, 'live');
+        const summary = computeH2HSummaryData(home, away, finished, 'live');
         setCached(cacheKey, summary, 300_000);
         res.json(summary);
         return;
@@ -1301,22 +1702,1723 @@ async function createApp() {
     }
 
     const meta = LEAGUE_META[leagueId as Exclude<LeagueId, 'all'>] || LEAGUE_META['dz.1'];
-    const fallbackMeetings = buildSyntheticH2H(home, away, meta.name, meta.nameAr);
-    const summary = computeH2HSummary(home, away, fallbackMeetings, 'archive');
+    const fallbackMeetings = buildSyntheticH2HData(home, away, meta.name, meta.nameAr);
+    const summary = computeH2HSummaryData(home, away, fallbackMeetings, 'archive');
     setCached(cacheKey, summary, 300_000);
     res.json(summary);
   });
 
+  app.get('/api/news', async (req, res) => {
+    const reqLang =
+      req.query.lang === 'fr' || req.query.lang === 'en' || req.query.lang === 'ar'
+        ? req.query.lang
+        : 'ar';
+
+    const cacheKey = `news:fresh-v2:${reqLang}`;
+    const cached = getCached<unknown>(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
+    const editorialFeeds: Array<{
+      url: string;
+      sourceName: string;
+      category: Exclude<NewsArticle['category'], 'all'>;
+      lang: 'ar' | 'fr' | 'en';
+      limit: number;
+    }> = [
+      {
+        url: 'https://www.echoroukonline.com/sport/feed',
+        sourceName: 'الشروق الرياضي',
+        category: 'algeria',
+        lang: 'ar',
+        limit: 8,
+      },
+      {
+        url: 'https://www.ennaharonline.com/sport/feed',
+        sourceName: 'النهار الرياضي',
+        category: 'algeria',
+        lang: 'ar',
+        limit: 8,
+      },
+      {
+        url: 'https://www.france24.com/ar/sports/rss',
+        sourceName: 'فرانس 24',
+        category: 'world',
+        lang: 'ar',
+        limit: 8,
+      },
+      {
+        url: 'https://feeds.bbci.co.uk/arabic/sport/rss.xml',
+        sourceName: 'BBC Sport عربي',
+        category: 'breaking',
+        lang: 'ar',
+        limit: 8,
+      },
+      {
+        url: 'https://www.hespress.com/sport/feed',
+        sourceName: 'هسبريس سبورت',
+        category: 'world',
+        lang: 'ar',
+        limit: 8,
+      },
+      {
+        url: 'https://arabic.rt.com/rss/sport/',
+        sourceName: 'RT عربي',
+        category: 'breaking',
+        lang: 'ar',
+        limit: 8,
+      },
+      {
+        url: 'https://dwh.lequipe.fr/api/edito/rss?path=/Football/',
+        sourceName: "L'Équipe",
+        category: 'europe',
+        lang: 'fr',
+        limit: 8,
+      },
+    ];
+
+    const espnFeeds: Array<{
+      slug: string;
+      category: 'europe' | 'world';
+      label: string;
+      labelAr: string;
+      labelFr: string;
+    }> = [
+      {
+        slug: 'uefa.champions',
+        category: 'europe',
+        label: 'UEFA Champions League',
+        labelAr: 'دوري أبطال أوروبا',
+        labelFr: 'Ligue des Champions',
+      },
+      {
+        slug: 'eng.1',
+        category: 'europe',
+        label: 'Premier League',
+        labelAr: 'الدوري الإنجليزي',
+        labelFr: 'Premier League',
+      },
+      {
+        slug: 'esp.1',
+        category: 'europe',
+        label: 'La Liga',
+        labelAr: 'الدوري الإسباني',
+        labelFr: 'La Liga',
+      },
+      {
+        slug: 'ita.1',
+        category: 'europe',
+        label: 'Serie A',
+        labelAr: 'الدوري الإيطالي',
+        labelFr: 'Serie A',
+      },
+      {
+        slug: 'fra.1',
+        category: 'europe',
+        label: 'Ligue 1',
+        labelAr: 'الدوري الفرنسي',
+        labelFr: 'Ligue 1',
+      },
+      {
+        slug: 'ksa.1',
+        category: 'world',
+        label: 'Saudi Pro League',
+        labelAr: 'دوري روشن السعودي',
+        labelFr: 'Saudi Pro League',
+      },
+      {
+        slug: 'caf.nations',
+        category: 'world',
+        label: 'African Football',
+        labelAr: 'الكرة الأفريقية',
+        labelFr: 'Football Africain',
+      },
+    ];
+
+    const [editorialLists, espnLists] = await Promise.all([
+      Promise.all(
+        editorialFeeds.map(async (feed) => {
+          try {
+            const xml = await fetchTextWithTimeout(feed.url, 5000);
+            return parseEditorialNewsRss(
+              xml,
+              feed.sourceName,
+              feed.category,
+              feed.lang,
+              feed.limit,
+              7,
+              true
+            );
+          } catch {
+            return [];
+          }
+        })
+      ),
+      Promise.all(
+        espnFeeds.map(async (f) => {
+          try {
+            const data = await fetchJsonWithTimeout<EspnNewsResponse>(
+              `https://site.api.espn.com/apis/site/v2/sports/soccer/${f.slug}/news?limit=6`,
+              4500
+            );
+            return parseEspnNews(f.category, f.label, f.labelAr, f.labelFr, data, '', 7);
+          } catch {
+            return [];
+          }
+        })
+      ),
+    ]);
+
+    const editorialFlat = editorialLists.flat();
+    let espnArticles = espnLists.flat();
+
+    const ai = getGeminiClient();
+    if (ai && reqLang === 'ar' && espnArticles.length > 0) {
+      espnArticles = await batchTranslateEspnToArabic(ai, espnArticles.slice(0, 12));
+    }
+
+    const cutoffMs = Date.now() - 7 * 86_400_000;
+    const seenKeys = new Set<string>();
+    const combinedRaw =
+      reqLang === 'ar'
+        ? [...editorialFlat, ...espnArticles]
+        : [...espnArticles, ...editorialFlat];
+
+    const combined = combinedRaw.filter((item) => {
+      if (!item.imageUrl || !item.imageUrl.startsWith('https://')) return false;
+      const pubMs = new Date(item.publishedAt).getTime();
+      if (!Number.isFinite(pubMs) || pubMs < cutoffMs) return false;
+      const dedupeKey = (item.titleAr || item.title).trim().toLowerCase().slice(0, 50);
+      if (seenKeys.has(item.id) || (dedupeKey && seenKeys.has(dedupeKey))) return false;
+      seenKeys.add(item.id);
+      if (dedupeKey) seenKeys.add(dedupeKey);
+      return true;
+    });
+
+    const arItems = combined
+      .filter((a) => a.originalLang === 'ar' || Boolean(a.titleAr))
+      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+    const intlItems = combined
+      .filter((a) => a.originalLang !== 'ar' && !a.titleAr)
+      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+
+    const merged =
+      reqLang === 'ar'
+        ? [...arItems.slice(0, 26), ...intlItems.slice(0, 14)]
+        : [...intlItems.slice(0, 28), ...arItems.slice(0, 12)];
+
+    merged.sort((a, b) => {
+      if (reqLang === 'ar') {
+        const aHasAr = a.titleAr ? 1 : 0;
+        const bHasAr = b.titleAr ? 1 : 0;
+        if (aHasAr !== bHasAr) return bHasAr - aHasAr;
+      }
+      if (reqLang === 'fr') {
+        const aHasFr = a.titleFr || a.originalLang === 'fr' ? 1 : 0;
+        const bHasFr = b.titleFr || b.originalLang === 'fr' ? 1 : 0;
+        if (aHasFr !== bHasFr) return bHasFr - aHasFr;
+      }
+      return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+    });
+
+    const payload = {
+      fetchedAt: new Date().toISOString(),
+      articles: merged.slice(0, 40),
+    };
+
+    setCached(cacheKey, payload, 60_000);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json(payload);
+  });
+
+  app.get('/api/league-news/:leagueId', async (req, res) => {
+    const leagueId = req.params.leagueId as Exclude<LeagueId, 'all'>;
+    const meta = LEAGUE_META[leagueId];
+    if (!meta) {
+      res.status(404).json({ error: 'League not found' });
+      return;
+    }
+
+    const reqLang =
+      req.query.lang === 'fr' || req.query.lang === 'en' || req.query.lang === 'ar'
+        ? req.query.lang
+        : 'ar';
+
+    const cacheKey = `league-news:${leagueId}:${reqLang}`;
+    const cached = getCached<unknown>(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
+    const localImages = [
+      '/src/assets/images/algeria_stadium_night_1797532198846.jpg',
+      '/src/assets/images/algeria_zellige_football_hero_1797532198771.jpg',
+      '/src/assets/images/algeria_fennec_emblem_1797533476374.jpg',
+      '/src/assets/images/algeria_zellige_emblem_1797532199663.jpg',
+    ];
+    const fallbackImg = localImages[0];
+
+    const isAlgeriaLeague =
+      leagueId === 'dz.1' || leagueId === 'dz.2' || leagueId === 'algeria.nt';
+    const isWorldLeague =
+      leagueId.startsWith('caf.') ||
+      leagueId === 'fifa.world' ||
+      leagueId === 'sau.1' ||
+      leagueId === 'egy.1' ||
+      leagueId === 'tun.1' ||
+      leagueId === 'mar.1' ||
+      leagueId === 'qat.1' ||
+      leagueId === 'bra.1' ||
+      leagueId === 'arg.1' ||
+      leagueId === 'usa.1';
+    const category: Exclude<NewsArticle['category'], 'all'> = isAlgeriaLeague
+      ? 'algeria'
+      : isWorldLeague
+      ? 'world'
+      : 'europe';
+    const espnCategory: 'europe' | 'world' = isWorldLeague ? 'world' : 'europe';
+
+    const rssQuery =
+      reqLang === 'fr'
+        ? `${meta.nameFr} football`
+        : reqLang === 'en'
+        ? `${meta.name} football`
+        : `${meta.nameAr} كرة القدم`;
+    const rssLocale =
+      reqLang === 'fr'
+        ? 'hl=fr&gl=FR&ceid=FR:fr'
+        : reqLang === 'en'
+        ? 'hl=en&gl=GB&ceid=GB:en'
+        : 'hl=ar&gl=DZ&ceid=DZ:ar';
+
+    const [espnRaw, rssRaw] = await Promise.all([
+      meta.espnSlug
+        ? fetchJsonWithTimeout<EspnNewsResponse>(
+            `https://site.api.espn.com/apis/site/v2/sports/soccer/${encodeURIComponent(meta.espnSlug)}/news?limit=10`,
+            4500
+          )
+            .then((json) =>
+              parseEspnNews(
+                espnCategory,
+                meta.name,
+                meta.nameAr,
+                meta.nameFr,
+                json,
+                fallbackImg
+              )
+            )
+            .catch(() => [] as NewsArticle[])
+        : Promise.resolve([] as NewsArticle[]),
+      fetchTextWithTimeout(
+        `https://news.google.com/rss/search?q=${encodeURIComponent(rssQuery)}&${rssLocale}`,
+        4500
+      )
+        .then((xml) =>
+          parseGoogleNewsRss(
+            xml,
+            category,
+            meta.name,
+            meta.nameAr,
+            meta.nameFr,
+            localImages,
+            10
+          ).map((item) =>
+            reqLang === 'ar'
+              ? item
+              : {
+                  ...item,
+                  titleAr: undefined,
+                  summaryAr: undefined,
+                  bodyAr: undefined,
+                  titleFr: reqLang === 'fr' ? item.title : undefined,
+                  summaryFr: reqLang === 'fr' ? item.summary : undefined,
+                  bodyFr: reqLang === 'fr' ? item.body : undefined,
+                  originalLang: reqLang,
+                }
+          )
+        )
+        .catch(() => [] as NewsArticle[]),
+    ]);
+
+    let espnArticles = espnRaw;
+    const ai = getGeminiClient();
+    if (ai && reqLang === 'ar' && espnArticles.length > 0 && rssRaw.length < 4) {
+      espnArticles = await batchTranslateEspnToArabic(ai, espnArticles.slice(0, 6));
+    }
+
+    const seenKeys = new Set<string>();
+    const combinedRaw =
+      reqLang === 'ar' ? [...rssRaw, ...espnArticles] : [...espnArticles, ...rssRaw];
+    const combined = combinedRaw.filter((item) => {
+      const key = (item.titleAr || item.title).trim().toLowerCase().slice(0, 48);
+      if (seenKeys.has(item.id) || (key && seenKeys.has(key))) return false;
+      seenKeys.add(item.id);
+      if (key) seenKeys.add(key);
+      return true;
+    });
+
+    const finalArticles = combined;
+
+    finalArticles.sort((a, b) => {
+      if (reqLang === 'ar') {
+        const aHasAr = a.titleAr ? 1 : 0;
+        const bHasAr = b.titleAr ? 1 : 0;
+        if (aHasAr !== bHasAr) return bHasAr - aHasAr;
+      }
+      return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+    });
+
+    const payload = {
+      leagueId,
+      leagueName: meta.name,
+      leagueNameAr: meta.nameAr,
+      fetchedAt: new Date().toISOString(),
+      articles: finalArticles.slice(0, 16),
+    };
+
+    setCached(cacheKey, payload, 180_000);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json(payload);
+  });
+
+  app.get('/api/highlights', async (req, res) => {
+    const channelFilter =
+      typeof req.query.channel === 'string' ? req.query.channel.trim().toLowerCase().slice(0, 24) : 'all';
+    const rawQuery =
+      typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase().slice(0, 80) : '';
+
+    const CHANNELS: Array<{
+      key: string;
+      channelId: string;
+      channelName: string;
+      leagueLabelAr: string;
+      leagueLabelEn: string;
+      leagueId: string;
+    }> = [
+      {
+        key: 'bein',
+        channelId: 'UCJUCcJUeh0Cz2xyKwkw5Q1w',
+        channelName: 'beIN SPORTS',
+        leagueLabelAr: 'ملخصات عربية · beIN SPORTS',
+        leagueLabelEn: 'beIN SPORTS Highlights',
+        leagueId: 'all',
+      },
+      {
+        key: 'uefa',
+        channelId: 'UCyGa1YEx9ST66rYrJTGIKOw',
+        channelName: 'UEFA',
+        leagueLabelAr: 'أبطال أوروبا · UEFA',
+        leagueLabelEn: 'UEFA Competitions',
+        leagueId: 'uefa.champions',
+      },
+      {
+        key: 'eng.1',
+        channelId: 'UCG5qGWdu8nIRZqJ_GgDwQ-w',
+        channelName: 'Premier League',
+        leagueLabelAr: 'الدوري الإنجليزي الممتاز',
+        leagueLabelEn: 'Premier League',
+        leagueId: 'eng.1',
+      },
+      {
+        key: 'esp.1',
+        channelId: 'UCTv-XvfzLX3i4IGWAm4sbmA',
+        channelName: 'LALIGA',
+        leagueLabelAr: 'الدوري الإسباني',
+        leagueLabelEn: 'La Liga',
+        leagueId: 'esp.1',
+      },
+      {
+        key: 'ita.1',
+        channelId: 'UCBJeMCIeLQos7wacox4hmLQ',
+        channelName: 'Serie A',
+        leagueLabelAr: 'الدوري الإيطالي',
+        leagueLabelEn: 'Serie A',
+        leagueId: 'ita.1',
+      },
+      {
+        key: 'ger.1',
+        channelId: 'UC6UL29enLNe4mqwTfAyeNuw',
+        channelName: 'Bundesliga',
+        leagueLabelAr: 'الدوري الألماني',
+        leagueLabelEn: 'Bundesliga',
+        leagueId: 'ger.1',
+      },
+      {
+        key: 'fra.1',
+        channelId: 'UCQsH5XtIc9hONE1BQjucM0g',
+        channelName: 'Ligue 1',
+        leagueLabelAr: 'الدوري الفرنسي',
+        leagueLabelEn: 'Ligue 1',
+        leagueId: 'fra.1',
+      },
+      {
+        key: 'caf',
+        channelId: 'UCxHhmPOEt4Gv5yRnCJCv2IQ',
+        channelName: 'CAF TV',
+        leagueLabelAr: 'الكرة الأفريقية · CAF',
+        leagueLabelEn: 'CAF Competitions',
+        leagueId: 'caf.champions',
+      },
+    ];
+
+    interface HighlightVideo {
+      id: string;
+      channelKey: string;
+      channelName: string;
+      leagueId: string;
+      competitionAr: string;
+      competitionEn: string;
+      title: string;
+      youtubeId: string;
+      publishedAt: string;
+      thumbnailUrl: string;
+      isGoalOrHighlight: boolean;
+    }
+
+    const decodeXml = (str: string) =>
+      str
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&apos;/g, "'")
+        .replace(/&#(\d+);/g, (_m, dec) => {
+          const n = Number.parseInt(dec, 10);
+          return Number.isFinite(n) ? String.fromCodePoint(n) : '';
+        })
+        .trim();
+
+    const GOAL_RE = /(ملخص|أهداف|هدف|اهداف|highlights?|goals?|résumé|buts|every goal|full match)/i;
+
+    let allVideos = getCached<HighlightVideo[]>('highlights:all');
+    if (!allVideos) {
+      const lists = await Promise.all(
+        CHANNELS.map(async (ch) => {
+          try {
+            const url = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(ch.channelId)}`;
+            const xml = await fetchTextWithTimeout(url, 5000);
+            const entries = xml.match(/<entry>[\s\S]*?<\/entry>/gi) || [];
+            const out: HighlightVideo[] = [];
+            for (const entry of entries.slice(0, 12)) {
+              const idMatch = entry.match(/<yt:videoId>([^<]+)<\/yt:videoId>/i);
+              const titleMatch = entry.match(/<title>([^<]+)<\/title>/i);
+              const pubMatch = entry.match(/<published>([^<]+)<\/published>/i);
+              const ytId = idMatch?.[1]?.trim() || '';
+              if (!/^[a-zA-Z0-9_-]{11}$/.test(ytId)) continue;
+              const title = decodeXml(titleMatch?.[1] || '');
+              if (!title || title.length < 4) continue;
+              // Skip obvious emoji-only / shorts noise unless it's clearly a goal/highlight
+              const isGoalOrHighlight = GOAL_RE.test(title);
+              const publishedAt = pubMatch?.[1]?.trim() || new Date().toISOString();
+              out.push({
+                id: `yt-${ytId}`,
+                channelKey: ch.key,
+                channelName: ch.channelName,
+                leagueId: ch.leagueId,
+                competitionAr: ch.leagueLabelAr,
+                competitionEn: ch.leagueLabelEn,
+                title,
+                youtubeId: ytId,
+                publishedAt,
+                thumbnailUrl: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+                isGoalOrHighlight,
+              });
+            }
+            return out;
+          } catch {
+            return [] as HighlightVideo[];
+          }
+        })
+      );
+
+      const seen = new Set<string>();
+      allVideos = lists
+        .flat()
+        .filter((v) => {
+          if (seen.has(v.youtubeId)) return false;
+          seen.add(v.youtubeId);
+          return true;
+        })
+        .sort((a, b) => {
+          if (a.isGoalOrHighlight !== b.isGoalOrHighlight) {
+            return a.isGoalOrHighlight ? -1 : 1;
+          }
+          return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+        });
+
+      setCached('highlights:all', allVideos, 300_000);
+    }
+
+    let filtered = allVideos;
+    if (channelFilter && channelFilter !== 'all') {
+      filtered = filtered.filter((v) => v.channelKey === channelFilter || v.leagueId === channelFilter);
+    }
+    if (rawQuery) {
+      const tokens = rawQuery
+        .split(/[|,،\s]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 3)
+        .slice(0, 6);
+      if (tokens.length > 0) {
+        filtered = filtered.filter((v) => {
+          const hay = v.title.toLowerCase();
+          return tokens.some((tok) => hay.includes(tok));
+        });
+      }
+    }
+
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json({
+      fetchedAt: new Date().toISOString(),
+      videos: filtered.slice(0, 42),
+    });
+  });
+
+  app.get('/api/match-goals', async (req, res) => {
+    const home = typeof req.query.home === 'string' ? req.query.home.trim().slice(0, 60) : '';
+    const away = typeof req.query.away === 'string' ? req.query.away.trim().slice(0, 60) : '';
+    const homeAr = typeof req.query.homeAr === 'string' ? req.query.homeAr.trim().slice(0, 60) : home;
+    const awayAr = typeof req.query.awayAr === 'string' ? req.query.awayAr.trim().slice(0, 60) : away;
+    const rawDate = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+    const yearMatch = rawDate.match(/^(\d{4})-\d{2}-\d{2}$/);
+    const year = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
+    const reqLang =
+      req.query.lang === 'fr' || req.query.lang === 'en' || req.query.lang === 'ar'
+        ? req.query.lang
+        : 'ar';
+
+    if (!home || !away) {
+      res.status(400).json({ error: 'Missing home or away team' });
+      return;
+    }
+
+    const cacheKey = hashCacheKey(
+      'match-goals',
+      `${home.toLowerCase()}|${away.toLowerCase()}|${year}|${reqLang}`
+    );
+    interface MatchGoalVideo {
+      id: string;
+      youtubeId: string;
+      dailymotionId?: string;
+      videoKind: 'youtube' | 'dailymotion';
+      title: string;
+      channelName: string;
+      duration: string;
+      publishedLabel: string;
+      thumbnailUrl: string;
+      isOfficial: boolean;
+      embedVerified?: boolean;
+      score: number;
+    }
+
+    const cached = getCached<{ fetchedAt: string; videos: MatchGoalVideo[] }>(cacheKey);
+    if (cached) {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.json(cached);
+      return;
+    }
+
+    const NOISE_RE =
+      /(efootball|epes|pes\s*2\d|fifa\s*2\d|fc\s*2[3-9]|محاكاة|simulation|gameplay|career\s*mode|ps5|ps4|xbox|android|iphone|توقعات|تحليل ما قبل|قبل المباراة|live\s*stream)/i;
+    const OFFICIAL_RE =
+      /(bein\s*sports|laliga|premier\s*league|serie\s*a|bundesliga|ligue\s*1|uefa|caf\s*tv|ssc|alkass|dazn|espn|sky\s*sports|cbs\s*sports|tnt\s*sports|nbc\s*sports|sport\s*klub|premier\s*sports|entv|shahid|mbc|canal\+|rmc|saudi\s*pro|l'équipe|lequipe)/i;
+    const HIGHLIGHT_RE =
+      /(ملخص|أهداف|هدف|اهداف|highlights?|goals?|resumen|résumé|buts|extended|pregled)/i;
+    const RECENT_RE = /(ثان|دقيق|ساع|اليوم|أمس|يوم|أيام|min|hour|day|today|yesterday)/i;
+
+    const parseDurationSecs = (dur: string): number => {
+      const parts = dur.split(':').map((p) => Number.parseInt(p, 10));
+      if (parts.some((n) => !Number.isFinite(n))) return 0;
+      if (parts.length === 2) return parts[0] * 60 + parts[1];
+      if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      return 0;
+    };
+
+    const formatSecs = (s: number): string => {
+      if (!Number.isFinite(s) || s <= 0) return '';
+      const m = Math.floor(s / 60);
+      const sec = s % 60;
+      return `${m}:${String(sec).padStart(2, '0')}`;
+    };
+
+    const GENERIC_TOKENS = new Set([
+      'the', 'club', 'fc', 'cf', 'sc', 'ac', 'as', 'us', 'js', 'cr', 'mc', 'rc', 'es', 'cs', 'ud', 'cd', 'de', 'el', 'al',
+      'real', 'city', 'united', 'sporting', 'athletic', 'olympic', 'olympique', 'racing', 'dynamo', 'inter', 'saint', 'san', 'alger', 'الجزائر', 'ريال',
+      'نادي', 'فريق', 'شباب', 'وفاق', 'مولودية', 'اتحاد', 'شبيبة',
+    ]);
+    const normalizeWordList = (text: string) => {
+      const all = text
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3);
+      const specific = all.filter((w) => !GENERIC_TOKENS.has(w));
+      return specific.length > 0 ? specific : all.filter((w) => !['the', 'club', 'fc', 'cf', 'sc', 'ac', 'as', 'us', 'نادي', 'فريق'].includes(w));
+    };
+
+    const homeTokens = Array.from(new Set([...normalizeWordList(home), ...normalizeWordList(homeAr)]));
+    const awayTokens = Array.from(new Set([...normalizeWordList(away), ...normalizeWordList(awayAr)]));
+    const titleMatchesTokens = (rawTitle: string, tokens: string[]): boolean => {
+      if (tokens.length === 0) return true;
+      const words = rawTitle
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .split(/\s+/)
+        .filter(Boolean);
+      return tokens.some((tok) =>
+        words.some(
+          (w) =>
+            w === tok ||
+            (w.length === tok.length + 1 && /^[وبلفك]/.test(w) && w.slice(1) === tok)
+        )
+      );
+    };
+
+    const searchYouTube = async (query: string, acceptLang: string): Promise<MatchGoalVideo[]> => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5500);
+      try {
+        const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+        const r = await fetch(url, {
+          signal: controller.signal,
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            'Accept-Language': acceptLang,
+          },
+        });
+        if (!r.ok) return [];
+        const html = await r.text();
+        const match = html.match(/var ytInitialData = (\{.+?\});<\/script>/);
+        if (!match) return [];
+        const data = JSON.parse(match[1]) as {
+          contents?: {
+            twoColumnSearchResultsRenderer?: {
+              primaryContents?: {
+                sectionListRenderer?: {
+                  contents?: Array<{
+                    itemSectionRenderer?: {
+                      contents?: Array<{
+                        videoRenderer?: {
+                          videoId?: string;
+                          title?: { runs?: Array<{ text?: string }> };
+                          ownerText?: { runs?: Array<{ text?: string }> };
+                          lengthText?: { simpleText?: string };
+                          publishedTimeText?: { simpleText?: string };
+                        };
+                      }>;
+                    };
+                  }>;
+                };
+              };
+            };
+          };
+        };
+
+        const sections =
+          data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
+            ?.contents || [];
+        const out: MatchGoalVideo[] = [];
+
+        for (const sec of sections) {
+          for (const item of sec?.itemSectionRenderer?.contents || []) {
+            const v = item?.videoRenderer;
+            const ytId = v?.videoId?.trim() || '';
+            if (!/^[a-zA-Z0-9_-]{11}$/.test(ytId)) continue;
+            const title = (v?.title?.runs || []).map((t) => t.text || '').join('').trim();
+            if (!title) continue;
+            if (NOISE_RE.test(title)) continue;
+            const channelName = (v?.ownerText?.runs?.[0]?.text || 'YouTube').trim();
+            const duration = (v?.lengthText?.simpleText || '').trim();
+            if (!duration) continue;
+            const secs = parseDurationSecs(duration);
+            if (secs > 25 * 60 || (secs > 0 && secs < 12)) continue;
+            const publishedLabel = (v?.publishedTimeText?.simpleText || '').trim();
+            const hasHome = titleMatchesTokens(title, homeTokens);
+            const hasAway = titleMatchesTokens(title, awayTokens);
+            if (!hasHome && !hasAway) continue;
+
+            const isOfficial = OFFICIAL_RE.test(channelName);
+            const isHighlight = HIGHLIGHT_RE.test(title);
+            const isRecent = RECENT_RE.test(publishedLabel);
+            let score = 0;
+            if (hasHome && hasAway) score += 70;
+            else score -= 35;
+            if (isHighlight) score += 25;
+            if (isOfficial) score += 20;
+            if (isRecent) score += 18;
+            if (secs >= 45 && secs <= 15 * 60) score += 10;
+            if (title.includes(year)) score += 8;
+
+            out.push({
+              id: `yt-${ytId}`,
+              youtubeId: ytId,
+              videoKind: 'youtube',
+              title,
+              channelName,
+              duration,
+              publishedLabel,
+              thumbnailUrl: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+              isOfficial,
+              score,
+            });
+          }
+        }
+        return out;
+      } catch {
+        return [];
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const verifyDailymotionEmbed = async (dmId: string): Promise<boolean> => {
+      try {
+        const meta = await fetchJsonWithTimeout<{ error?: { code?: string }; qualities?: Record<string, unknown> }>(
+          `https://www.dailymotion.com/player/metadata/video/${dmId}`,
+          2600
+        );
+        if (!meta || meta.error) return false;
+        return Boolean(meta.qualities && Object.keys(meta.qualities).length > 0);
+      } catch {
+        return false;
+      }
+    };
+
+    const searchDailymotion = async (): Promise<MatchGoalVideo[]> => {
+      try {
+        const dmQueries = [`${home} ${away}`, `${home} ${away} goals`];
+        const lists = await Promise.all(
+          dmQueries.map((q) =>
+            fetchJsonWithTimeout<{
+              list?: Array<{
+                id?: string;
+                title?: string;
+                duration?: number;
+                allow_embed?: boolean;
+                thumbnail_360_url?: string;
+                'owner.screenname'?: string;
+                created_time?: number;
+              }>;
+            }>(
+              `https://api.dailymotion.com/videos?search=${encodeURIComponent(q)}&channel=sport&fields=id,title,duration,allow_embed,thumbnail_360_url,owner.screenname,created_time&limit=10&sort=recent`,
+              4500
+            ).catch(() => ({ list: [] }))
+          )
+        );
+        const candidates: Array<{
+          dmId: string;
+          title: string;
+          chName: string;
+          durSecs: number;
+          thumb: string;
+          isOfficial: boolean;
+        }> = [];
+        const seenDm = new Set<string>();
+        for (const data of lists) {
+          for (const item of data?.list || []) {
+            if (item.allow_embed === false) continue;
+            const dmId = item.id?.trim() || '';
+            if (!/^[a-zA-Z0-9]{5,12}$/.test(dmId) || seenDm.has(dmId)) continue;
+            seenDm.add(dmId);
+            const title = (item.title || '').trim();
+            if (!title || NOISE_RE.test(title)) continue;
+            if (!titleMatchesTokens(title, homeTokens) || !titleMatchesTokens(title, awayTokens)) continue;
+            const durSecs = Number(item.duration || 0);
+            if (durSecs > 20 * 60 || (durSecs > 0 && durSecs < 10)) continue;
+            const chName = (item['owner.screenname'] || 'Dailymotion Sport').trim();
+            candidates.push({
+              dmId,
+              title,
+              chName,
+              durSecs,
+              thumb:
+                item.thumbnail_360_url && item.thumbnail_360_url.startsWith('https://')
+                  ? item.thumbnail_360_url
+                  : `https://www.dailymotion.com/thumbnail/video/${dmId}`,
+              isOfficial: OFFICIAL_RE.test(chName),
+            });
+          }
+        }
+        const checked = await Promise.all(
+          candidates.slice(0, 8).map(async (c) => ({ c, ok: await verifyDailymotionEmbed(c.dmId) }))
+        );
+        return checked
+          .filter((x) => x.ok)
+          .map(({ c }) => ({
+            id: `dm-${c.dmId}`,
+            youtubeId: '',
+            dailymotionId: c.dmId,
+            videoKind: 'dailymotion' as const,
+            title: c.title,
+            channelName: c.chName,
+            duration: formatSecs(c.durSecs),
+            publishedLabel: '',
+            thumbnailUrl: c.thumb,
+            isOfficial: c.isOfficial,
+            embedVerified: true,
+            score: 125 + (HIGHLIGHT_RE.test(c.title) ? 25 : 0) + (c.isOfficial ? 10 : 0),
+          }));
+      } catch {
+        return [];
+      }
+    };
+
+    const queries: Array<{ q: string; langHeader: string }> = [
+      {
+        q: `${home} vs ${away} highlights goals ${year}`,
+        langHeader: reqLang === 'ar' ? 'ar,en;q=0.8' : 'en,fr;q=0.8',
+      },
+      {
+        q: `${home} ${away} goals`,
+        langHeader: 'en,fr;q=0.8',
+      },
+    ];
+    if (homeAr !== home || awayAr !== away || reqLang === 'ar') {
+      queries.unshift({
+        q: `ملخص وأهداف مباراة ${homeAr} و ${awayAr} ${year}`,
+        langHeader: 'ar,en;q=0.8',
+      });
+    }
+
+    const [searchLists, dmList] = await Promise.all([
+      Promise.all(queries.map((q) => searchYouTube(q.q, q.langHeader))),
+      searchDailymotion(),
+    ]);
+
+    const cachedRss =
+      getCached<
+        Array<{
+          youtubeId: string;
+          title: string;
+          channelName: string;
+          publishedAt: string;
+          thumbnailUrl: string;
+        }>
+      >('highlights:all') || [];
+    const rssMatches: MatchGoalVideo[] = cachedRss
+      .filter((v) => titleMatchesTokens(v.title, homeTokens) && titleMatchesTokens(v.title, awayTokens))
+      .map((v) => ({
+        id: `yt-${v.youtubeId}`,
+        youtubeId: v.youtubeId,
+        videoKind: 'youtube',
+        title: v.title,
+        channelName: v.channelName,
+        duration: '',
+        publishedLabel: '',
+        thumbnailUrl: v.thumbnailUrl,
+        isOfficial: true,
+        embedVerified: false,
+        score: 100,
+      }));
+
+    const seen = new Set<string>();
+    const deduped = [...dmList, ...rssMatches, ...searchLists.flat()].filter((v) => {
+      const key = v.videoKind === 'dailymotion' ? `dm:${v.dailymotionId}` : `yt:${v.youtubeId}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+    const bothTeamMatches = deduped.filter((v) => v.score >= 50);
+    const combined = (bothTeamMatches.length > 0 ? bothTeamMatches : deduped).sort(
+      (a, b) => b.score - a.score
+    );
+
+    const payload = {
+      fetchedAt: new Date().toISOString(),
+      videos: combined.slice(0, 10).map(({ score: _s, ...rest }) => rest),
+    };
+
+    setCached(cacheKey, payload, 600_000);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json(payload);
+  });
+
+  app.get('/api/live-streams', async (req, res) => {
+    const home = typeof req.query.home === 'string' ? req.query.home.trim().slice(0, 60) : '';
+    const away = typeof req.query.away === 'string' ? req.query.away.trim().slice(0, 60) : '';
+    const cacheKey = hashCacheKey('live-streams', `${home.toLowerCase()}|${away.toLowerCase()}`);
+
+    interface LiveStreamItem {
+      id: string;
+      youtubeId: string;
+      videoKind: 'youtube';
+      title: string;
+      channelName: string;
+      thumbnailUrl: string;
+      isOfficial: boolean;
+    }
+
+    const cached = getCached<{ fetchedAt: string; streams: LiveStreamItem[] }>(cacheKey);
+    if (cached) {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.json(cached);
+      return;
+    }
+
+    const OFFICIAL_LIVE_RE =
+      /(bein\s*sports|laliga|premier\s*league|serie\s*a|bundesliga|ligue\s*1|uefa|caf\s*tv|caf|fifa|ssc|alkass|dazn|espn|sky\s*sports|cbs\s*sports|tnt\s*sports|entv|eptv|shahid|mbc|canal\+|rmc|arryadia|on\s*time|dubai\s*sports|ad\s*sports|sharjah|al\s*kass)/i;
+
+    const queryText =
+      home && away
+        ? `${home} ${away} live`
+        : 'beIN SPORTS CAF TV Alkass FIFA football live';
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5500);
+    const streams: LiveStreamItem[] = [];
+    try {
+      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(queryText)}&sp=EgJAAQ%3D%3D`;
+      const r = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'Accept-Language': 'ar,en;q=0.8',
+        },
+      });
+      if (r.ok) {
+        const html = await r.text();
+        const m = html.match(/var ytInitialData = (\{.+?\});<\/script>/);
+        if (m) {
+          const data = JSON.parse(m[1]) as {
+            contents?: {
+              twoColumnSearchResultsRenderer?: {
+                primaryContents?: {
+                  sectionListRenderer?: {
+                    contents?: Array<{
+                      itemSectionRenderer?: {
+                        contents?: Array<{
+                          videoRenderer?: {
+                            videoId?: string;
+                            title?: { runs?: Array<{ text?: string }> };
+                            ownerText?: { runs?: Array<{ text?: string }> };
+                            badges?: Array<unknown>;
+                          };
+                        }>;
+                      };
+                    }>;
+                  };
+                };
+              };
+            };
+          };
+          const sections =
+            data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
+              ?.contents || [];
+          const seen = new Set<string>();
+          for (const sec of sections) {
+            for (const item of sec?.itemSectionRenderer?.contents || []) {
+              const v = item?.videoRenderer;
+              const ytId = v?.videoId?.trim() || '';
+              if (!/^[a-zA-Z0-9_-]{11}$/.test(ytId) || seen.has(ytId)) continue;
+              const isLive = (v?.badges || []).some((b) => /LIVE|مباشر/i.test(JSON.stringify(b)));
+              if (!isLive) continue;
+              const channelName = (v?.ownerText?.runs?.[0]?.text || '').trim();
+              const title = (v?.title?.runs || []).map((t) => t.text || '').join('').trim();
+              if (!title || !channelName) continue;
+              if (!OFFICIAL_LIVE_RE.test(channelName)) continue;
+              seen.add(ytId);
+              streams.push({
+                id: `live-yt-${ytId}`,
+                youtubeId: ytId,
+                videoKind: 'youtube',
+                title,
+                channelName,
+                thumbnailUrl: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+                isOfficial: true,
+              });
+              if (streams.length >= 8) break;
+            }
+            if (streams.length >= 8) break;
+          }
+        }
+      }
+    } catch {
+      // return empty safely
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const payload = {
+      fetchedAt: new Date().toISOString(),
+      streams,
+    };
+    setCached(cacheKey, payload, 90_000);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json(payload);
+  });
+
+  app.post('/api/news/translate', aiRateLimiter, async (req, res) => {
+    const body = (req.body || {}) as {
+      title?: unknown;
+      summary?: unknown;
+      body?: unknown;
+      targetLang?: unknown;
+    };
+
+    const targetLang =
+      body.targetLang === 'ar' || body.targetLang === 'fr' || body.targetLang === 'en'
+        ? body.targetLang
+        : null;
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 240) : '';
+    const summary = typeof body.summary === 'string' ? body.summary.trim().slice(0, 1200) : '';
+    const articleBody = typeof body.body === 'string' ? body.body.trim().slice(0, 4000) : '';
+
+    if (!targetLang || !title) {
+      res.status(400).json({ error: 'Missing required title or targetLang (ar, fr, en)' });
+      return;
+    }
+
+    const cacheKey = hashCacheKey('translate', `${targetLang}:${title}:${summary}`);
+    const cached = getCached<{ title: string; summary: string; body: string }>(cacheKey);
+    if (cached) {
+      res.json({ ...cached, targetLang, cached: true });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Translation requires GEMINI_API_KEY configured in Settings > Secrets.',
+        code: 'GEMINI_KEY_MISSING',
+      });
+      return;
+    }
+
+    try {
+      const translated = await translateNewsWithGemini(
+        ai,
+        {
+          title,
+          summary: summary || title,
+          body: articleBody || summary || title,
+        },
+        targetLang
+      );
+      setCached(cacheKey, translated, 1_800_000);
+      res.json({ ...translated, targetLang });
+    } catch (err) {
+      const rawStatus = (err as { status?: unknown })?.status;
+      const status =
+        typeof rawStatus === 'number' && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 502;
+      res.status(status).json({ error: 'Unable to translate article right now' });
+    }
+  });
+
+  app.post('/api/predictions', aiRateLimiter, async (req, res) => {
+    const body = (req.body || {}) as {
+      matchId?: unknown;
+      homeTeam?: unknown;
+      awayTeam?: unknown;
+      leagueName?: unknown;
+      venue?: unknown;
+      status?: unknown;
+      scoreLine?: unknown;
+      lang?: unknown;
+    };
+
+    const matchId = typeof body.matchId === 'string' ? body.matchId.trim().slice(0, 128) : '';
+    const homeTeam = typeof body.homeTeam === 'string' ? body.homeTeam.trim().slice(0, 80) : '';
+    const awayTeam = typeof body.awayTeam === 'string' ? body.awayTeam.trim().slice(0, 80) : '';
+    const leagueName =
+      typeof body.leagueName === 'string' ? body.leagueName.trim().slice(0, 100) : '';
+    const venue = typeof body.venue === 'string' ? body.venue.trim().slice(0, 100) : '';
+    const status =
+      body.status === 'live' || body.status === 'finished' || body.status === 'postponed'
+        ? body.status
+        : 'scheduled';
+    const scoreLine =
+      typeof body.scoreLine === 'string' ? body.scoreLine.trim().slice(0, 20) : '';
+    const lang: 'ar' | 'fr' | 'en' =
+      body.lang === 'fr' || body.lang === 'en' ? body.lang : 'ar';
+
+    if (!homeTeam || !awayTeam) {
+      res.status(400).json({ error: 'Missing homeTeam or awayTeam' });
+      return;
+    }
+
+    const cacheKey = hashCacheKey(
+      'prediction',
+      `${lang}:${matchId || `${homeTeam}-vs-${awayTeam}`}:${scoreLine}`
+    );
+    const cached = getCached<unknown>(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'AI predictions require GEMINI_API_KEY configured in Settings > Secrets.',
+        code: 'GEMINI_KEY_MISSING',
+      });
+      return;
+    }
+
+    const targetLangName = LANG_LABEL_MAP[lang];
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        system_instruction: `You are an expert football tactical analyst specializing in Algerian Ligue 1, Arab leagues (Tunisia, Morocco, Qatar, Saudi Arabia), African football, and European competitions. Produce a realistic, balanced pre-match or live match prediction in ${targetLangName}. Ensure homeWinPct + drawPct + awayWinPct equals 100.`,
+        input: JSON.stringify({
+          homeTeam,
+          awayTeam,
+          leagueName,
+          venue,
+          status,
+          currentScore: scoreLine || null,
+          responseLanguage: targetLangName,
+        }),
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              homeWinPct: { type: 'integer' },
+              drawPct: { type: 'integer' },
+              awayWinPct: { type: 'integer' },
+              predictedScore: { type: 'string' },
+              confidencePct: { type: 'integer' },
+              recommendedPick: { type: 'string' },
+              bothTeamsToScore: { type: 'boolean' },
+              over25Goals: { type: 'boolean' },
+              reasoning: { type: 'string' },
+              keyPlayers: {
+                type: 'array',
+                items: { type: 'string' },
+              },
+            },
+            required: [
+              'homeWinPct',
+              'drawPct',
+              'awayWinPct',
+              'predictedScore',
+              'confidencePct',
+              'recommendedPick',
+              'bothTeamsToScore',
+              'over25Goals',
+              'reasoning',
+              'keyPlayers',
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse(interaction.output_text?.trim() || '{}') as {
+        homeWinPct?: number;
+        drawPct?: number;
+        awayWinPct?: number;
+        predictedScore?: string;
+        confidencePct?: number;
+        recommendedPick?: string;
+        bothTeamsToScore?: boolean;
+        over25Goals?: boolean;
+        reasoning?: string;
+        keyPlayers?: string[];
+      };
+
+      const h = Math.max(0, Math.min(100, Number(parsed.homeWinPct ?? 40)));
+      const d = Math.max(0, Math.min(100, Number(parsed.drawPct ?? 30)));
+      const a = Math.max(0, Math.min(100, Number(parsed.awayWinPct ?? 30)));
+      const total = h + d + a || 100;
+      const homeWinPct = Math.round((h / total) * 100);
+      const drawPct = Math.round((d / total) * 100);
+      const awayWinPct = Math.max(0, 100 - homeWinPct - drawPct);
+
+      const payload = {
+        matchId: matchId || `${homeTeam}-vs-${awayTeam}`,
+        homeWinPct,
+        drawPct,
+        awayWinPct,
+        predictedScore: parsed.predictedScore || '2 - 1',
+        confidencePct: Math.max(30, Math.min(95, Number(parsed.confidencePct ?? 68))),
+        recommendedPick: parsed.recommendedPick || homeTeam,
+        bothTeamsToScore: Boolean(parsed.bothTeamsToScore),
+        over25Goals: Boolean(parsed.over25Goals),
+        reasoning: parsed.reasoning || '',
+        keyPlayers: Array.isArray(parsed.keyPlayers) ? parsed.keyPlayers.slice(0, 4) : [],
+        lang,
+        generatedAt: new Date().toISOString(),
+      };
+
+      setCached(cacheKey, payload, 600_000);
+      res.json(payload);
+    } catch (err) {
+      const rawStatus = (err as { status?: unknown })?.status;
+      const statusCode =
+        typeof rawStatus === 'number' && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 502;
+      res.status(statusCode).json({ error: 'Unable to generate prediction right now' });
+    }
+  });
+
+  app.get('/api/entity-info', async (req, res) => {
+    const rawName = typeof req.query.name === 'string' ? req.query.name.trim().slice(0, 80) : '';
+    const rawNameAr = typeof req.query.nameAr === 'string' ? req.query.nameAr.trim().slice(0, 80) : '';
+    const rawKind = typeof req.query.kind === 'string' ? req.query.kind.trim().toLowerCase() : 'player';
+    const kind = rawKind === 'club' || rawKind === 'coach' ? rawKind : 'player';
+    const prefLang = req.query.lang === 'en' ? 'en' : req.query.lang === 'fr' ? 'fr' : 'ar';
+
+    if (!rawName && !rawNameAr) {
+      res.status(400).json({ error: 'Missing entity name' });
+      return;
+    }
+
+    const cacheKey = `entity_info_v1:${kind}:${prefLang}:${rawName.toLowerCase()}:${rawNameAr}`;
+    const cached = getCached<Record<string, unknown>>(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
+    const fetchWikiSummary = async (langCode: 'ar' | 'fr' | 'en', queryText: string) => {
+      if (!queryText) return null;
+      const suffix = kind === 'club' ? (langCode === 'ar' ? ' نادي' : ' football club') : '';
+      const searchUrl = `https://${langCode}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+        queryText + suffix
+      )}&srlimit=1&format=json&origin=*`;
+      const sCtrl = new AbortController();
+      const sTimer = setTimeout(() => sCtrl.abort(), 5000);
+      try {
+        const sRes = await fetch(searchUrl, {
+          headers: { 'User-Agent': 'AlgeriaSportsApp/2.0 (sports scoreboard)' },
+          signal: sCtrl.signal,
+        });
+        clearTimeout(sTimer);
+        if (!sRes.ok) return null;
+        const sData = (await sRes.json()) as {
+          query?: { search?: Array<{ title?: string }> };
+        };
+        const title = sData.query?.search?.[0]?.title;
+        if (!title) return null;
+
+        const sumUrl = `https://${langCode}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(
+          title.replace(/ /g, '_')
+        )}`;
+        const pCtrl = new AbortController();
+        const pTimer = setTimeout(() => pCtrl.abort(), 5000);
+        const pRes = await fetch(sumUrl, {
+          headers: { 'User-Agent': 'AlgeriaSportsApp/2.0 (sports scoreboard)' },
+          signal: pCtrl.signal,
+        });
+        clearTimeout(pTimer);
+        if (!pRes.ok) return null;
+        const summary = (await pRes.json()) as {
+          title?: string;
+          description?: string;
+          extract?: string;
+          type?: string;
+          thumbnail?: { source?: string };
+          originalimage?: { source?: string };
+          content_urls?: { desktop?: { page?: string } };
+        };
+        if (summary.type === 'disambiguation' || !summary.extract) return null;
+        const thumb = summary.thumbnail?.source || summary.originalimage?.source || '';
+        const safeThumb = /^https:\/\//.test(thumb) ? thumb : '';
+        const pageUrl = summary.content_urls?.desktop?.page || '';
+        const safePageUrl = /^https:\/\//.test(pageUrl) ? pageUrl : '';
+
+        let enTitle = langCode === 'en' ? (summary.title || title) : '';
+        if (!enTitle && (langCode === 'ar' || langCode === 'fr')) {
+          try {
+            const llCtrl = new AbortController();
+            const llTimer = setTimeout(() => llCtrl.abort(), 2500);
+            const llUrl = `https://${langCode}.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(
+              summary.title || title
+            )}&prop=langlinks&lllang=en&format=json&origin=*`;
+            const llRes = await fetch(llUrl, {
+              headers: { 'User-Agent': 'AlgeriaSportsApp/2.0 (sports scoreboard)' },
+              signal: llCtrl.signal,
+            });
+            clearTimeout(llTimer);
+            if (llRes.ok) {
+              const llJson = (await llRes.json()) as {
+                query?: { pages?: Record<string, { langlinks?: Array<{ '*': string }> }> };
+              };
+              const pages = Object.values(llJson.query?.pages || {});
+              const foundEn = pages[0]?.langlinks?.[0]?.['*'];
+              if (foundEn) enTitle = foundEn.replace(/\s*\([^)]*\)\s*$/, '').trim();
+            }
+          } catch {
+            // ignore langlink lookup failure
+          }
+        }
+
+        return {
+          title: summary.title || title,
+          enTitle: enTitle || '',
+          description: (summary.description || '').slice(0, 140),
+          extract: (summary.extract || '').slice(0, 620),
+          imageUrl: safeThumb,
+          sourceUrl: safePageUrl,
+          lang: langCode,
+        };
+      } catch {
+        clearTimeout(sTimer);
+        return null;
+      }
+    };
+
+    try {
+      let info = null as Awaited<ReturnType<typeof fetchWikiSummary>>;
+      if (prefLang === 'ar') {
+        info =
+          (rawNameAr ? await fetchWikiSummary('ar', rawNameAr) : null) ||
+          (rawName ? await fetchWikiSummary('ar', rawName) : null) ||
+          (rawName ? await fetchWikiSummary('en', rawName) : null);
+      } else if (prefLang === 'fr') {
+        info =
+          (rawName ? await fetchWikiSummary('fr', rawName) : null) ||
+          (rawName ? await fetchWikiSummary('en', rawName) : null);
+      } else {
+        info =
+          (rawName ? await fetchWikiSummary('en', rawName) : null) ||
+          (rawNameAr ? await fetchWikiSummary('ar', rawNameAr) : null);
+      }
+
+      const payload = {
+        found: Boolean(info),
+        info: info || null,
+      };
+      setCached(cacheKey, payload, 12 * 3600_000);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.json(payload);
+    } catch {
+      res.json({ found: false, info: null });
+    }
+  });
+
+  app.get('/api/entity-stats', async (req, res) => {
+    const rawKind = typeof req.query.kind === 'string' ? req.query.kind.trim().toLowerCase() : 'club';
+    const kind: 'club' | 'player' | 'coach' =
+      rawKind === 'player' ? 'player' : rawKind === 'coach' ? 'coach' : 'club';
+    const rawName = typeof req.query.name === 'string' ? req.query.name.trim().slice(0, 80) : '';
+    const rawNameAr = typeof req.query.nameAr === 'string' ? req.query.nameAr.trim().slice(0, 80) : '';
+    const rawAlt = typeof req.query.altName === 'string' ? req.query.altName.trim().slice(0, 80) : '';
+    const rawClub = typeof req.query.club === 'string' ? req.query.club.trim().slice(0, 80) : '';
+    const reqLeagueId = typeof req.query.leagueId === 'string' ? req.query.leagueId.trim() : '';
+
+    const candidatesRaw = [rawName, rawNameAr, rawAlt]
+      .map((s) => s.replace(/\s*\([^)]*\)\s*$/, '').trim())
+      .filter((s) => s.length >= 2);
+    const candidates = Array.from(new Set(candidatesRaw.map((s) => normalizeSearchText(s)).filter(Boolean)));
+
+    if (candidates.length === 0 && !rawClub) {
+      res.status(400).json({ error: 'Missing entity name' });
+      return;
+    }
+
+    const cacheKey = hashCacheKey(
+      'entity-stats',
+      `${kind}:${reqLeagueId}:${candidates.join('|')}:${normalizeSearchText(rawClub)}`
+    );
+    const cached = getCached<Record<string, unknown>>(cacheKey);
+    if (cached) {
+      res.setHeader('Cache-Control', 'public, max-age=180');
+      res.json(cached);
+      return;
+    }
+
+    const baseLeagues: Array<Exclude<LeagueId, 'all'>> = [
+      'dz.1',
+      'uefa.champions',
+      'eng.1',
+      'esp.1',
+      'ita.1',
+      'ger.1',
+      'fra.1',
+      'sau.1',
+      'egy.1',
+      'tun.1',
+      'mar.1',
+      'qat.1',
+    ];
+    const leagueOrder: Array<Exclude<LeagueId, 'all'>> = [];
+    if (reqLeagueId && reqLeagueId !== 'all' && LEAGUE_META[reqLeagueId as Exclude<LeagueId, 'all'>]) {
+      leagueOrder.push(reqLeagueId as Exclude<LeagueId, 'all'>);
+    }
+    for (const id of baseLeagues) {
+      if (!leagueOrder.includes(id)) leagueOrder.push(id);
+    }
+
+    const loadStandingsRows = async (lid: Exclude<LeagueId, 'all'>): Promise<StandingRow[]> => {
+      const ck = `standings:${lid}`;
+      const hit = getCached<{ rows?: StandingRow[] }>(ck);
+      if (hit?.rows && hit.rows.length > 0) return hit.rows;
+      if (lid === 'dz.1' || lid === 'algeria.nt') {
+        const rows = buildLigue1StandingsFallback();
+        setCached(ck, { leagueId: lid, leagueName: LEAGUE_META[lid].name, leagueNameAr: LEAGUE_META[lid].nameAr, season: '2026 / 2027', rows, source: 'schedule' }, 300_000);
+        return rows;
+      }
+      if (lid === 'dz.2' || lid === 'tun.1' || lid === 'mar.1' || lid === 'qat.1') {
+        const rows = buildArabLeagueStandings(lid);
+        setCached(ck, { leagueId: lid, leagueName: LEAGUE_META[lid].name, leagueNameAr: LEAGUE_META[lid].nameAr, season: '2026 / 2027', rows, source: 'schedule' }, 300_000);
+        return rows;
+      }
+      try {
+        const rows = await fetchEspnStandings(lid);
+        const finalRows = rows.length > 0 ? rows : lid === 'sau.1' ? buildArabLeagueStandings('sau.1') : [];
+        setCached(ck, { leagueId: lid, leagueName: LEAGUE_META[lid].name, leagueNameAr: LEAGUE_META[lid].nameAr, season: '2026 / 2027', rows: finalRows, source: rows.length > 0 ? 'live' : 'schedule' }, 300_000);
+        return finalRows;
+      } catch {
+        return lid === 'sau.1' ? buildArabLeagueStandings('sau.1') : [];
+      }
+    };
+
+    const loadScorersRows = async (lid: Exclude<LeagueId, 'all'>): Promise<TopScorerRow[]> => {
+      const ck = `scorers:${lid}`;
+      const hit = getCached<{ rows?: TopScorerRow[] }>(ck);
+      if (hit?.rows && hit.rows.length > 0) return hit.rows;
+      if (lid === 'dz.1' || lid === 'algeria.nt') {
+        const rows = buildLigue1ScorersData();
+        setCached(ck, { leagueId: lid, leagueName: LEAGUE_META[lid].name, leagueNameAr: LEAGUE_META[lid].nameAr, season: '2026 / 2027', rows, source: 'schedule' }, 300_000);
+        return rows;
+      }
+      if (lid === 'dz.2' || lid === 'tun.1' || lid === 'mar.1' || lid === 'qat.1') {
+        const rows = buildArabLeagueScorers(lid);
+        setCached(ck, { leagueId: lid, leagueName: LEAGUE_META[lid].name, leagueNameAr: LEAGUE_META[lid].nameAr, season: '2026 / 2027', rows, source: 'schedule' }, 300_000);
+        return rows;
+      }
+      const meta = LEAGUE_META[lid];
+      if (!meta?.espnSlug) return [];
+      try {
+        const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${encodeURIComponent(meta.espnSlug)}/statistics`;
+        const json = await fetchJsonWithTimeout<EspnStatisticsResponse>(url, 4000);
+        const rows = parseEspnScorers(json);
+        const finalRows = rows.length > 0 ? rows : lid === 'sau.1' ? buildArabLeagueScorers('sau.1') : [];
+        setCached(ck, { leagueId: lid, leagueName: meta.name, leagueNameAr: meta.nameAr, season: '2026 / 2027', rows: finalRows, source: rows.length > 0 ? 'live' : 'schedule' }, 300_000);
+        return finalRows;
+      } catch {
+        return lid === 'sau.1' ? buildArabLeagueScorers('sau.1') : [];
+      }
+    };
+
+    const matchesCandidate = (hayRaw: string, qList: string[]): boolean => {
+      const hay = normalizeSearchText(hayRaw);
+      if (!hay) return false;
+      return qList.some((q) => {
+        if (!q || q.length < 2) return false;
+        if (hay === q) return true;
+        if (hay.includes(q)) return true;
+        const toks = q.split(' ').filter((t) => t.length >= 3);
+        if (toks.length >= 2 && toks.every((t) => hay.includes(t))) return true;
+        // Handle single-word surname lookup like "mbappe", "haaland", "mahrez", "salah"
+        if (toks.length === 1 && toks[0].length >= 4 && hay.split(' ').some((w) => w === toks[0])) return true;
+        return false;
+      });
+    };
+
+    try {
+      const clubTargetNorm = normalizeSearchText(rawClub);
+      const clubQueries = clubTargetNorm ? [clubTargetNorm] : candidates;
+
+      if (kind === 'club' || kind === 'coach') {
+        let matchedLeagueId: Exclude<LeagueId, 'all'> | null = null;
+        let matchedStanding: StandingRow | null = null;
+        let totalTeams = 0;
+
+        // Parallel scan in compact batches so first request stays fast
+        const standingsResults = await Promise.all(
+          leagueOrder.map(async (lid) => ({ lid, rows: await loadStandingsRows(lid) }))
+        );
+
+        for (const { lid, rows } of standingsResults) {
+          const hit = rows.find((r) => {
+            const nameHay = `${r.teamName} ${r.teamNameAr}`;
+            return matchesCandidate(nameHay, clubQueries) ||
+              clubQueries.some((q) => q.length >= 2 && q.length <= 5 && normalizeSearchText(r.shortName) === q);
+          });
+          if (hit) {
+            matchedLeagueId = lid;
+            matchedStanding = hit;
+            totalTeams = rows.length;
+            break;
+          }
+        }
+
+        let clubScorers: TopScorerRow[] = [];
+        let topLeagueScorers: TopScorerRow[] = [];
+        if (matchedLeagueId && matchedStanding) {
+          const scorers = await loadScorersRows(matchedLeagueId);
+          topLeagueScorers = scorers.slice(0, 5);
+          const teamQ = [
+            normalizeSearchText(matchedStanding.teamName),
+            normalizeSearchText(matchedStanding.teamNameAr),
+          ].filter(Boolean);
+          clubScorers = scorers
+            .filter((s) => matchesCandidate(`${s.teamName} ${s.teamNameAr}`, teamQ))
+            .slice(0, 6);
+        }
+
+        const meta = matchedLeagueId ? LEAGUE_META[matchedLeagueId] : null;
+        const payload = {
+          found: Boolean(matchedStanding),
+          leagueId: matchedLeagueId,
+          leagueName: meta?.name || null,
+          leagueNameAr: meta?.nameAr || null,
+          totalTeams,
+          standing: matchedStanding,
+          clubScorers,
+          topLeagueScorers,
+        };
+        setCached(cacheKey, payload, 180_000);
+        res.setHeader('Cache-Control', 'public, max-age=180');
+        res.json(payload);
+        return;
+      }
+
+      // kind === 'player'
+      const scorerResults = await Promise.all(
+        leagueOrder.map(async (lid) => ({ lid, rows: await loadScorersRows(lid) }))
+      );
+
+      const playerEntries: Array<{
+        leagueId: Exclude<LeagueId, 'all'>;
+        leagueName: string;
+        leagueNameAr: string;
+        scorer: TopScorerRow;
+      }> = [];
+
+      for (const { lid, rows } of scorerResults) {
+        const hit = rows.find((s) => matchesCandidate(s.playerName, candidates));
+        if (hit) {
+          playerEntries.push({
+            leagueId: lid,
+            leagueName: LEAGUE_META[lid].name,
+            leagueNameAr: LEAGUE_META[lid].nameAr,
+            scorer: hit,
+          });
+        }
+      }
+
+      const primary = playerEntries[0] || null;
+      let clubStanding: StandingRow | null = null;
+      let clubLeagueId: Exclude<LeagueId, 'all'> | null = null;
+      let clubTotalTeams = 0;
+
+      if (primary || clubTargetNorm) {
+        const searchLeagueId = primary?.leagueId || (leagueOrder[0] as Exclude<LeagueId, 'all'>);
+        const searchTeamQueries = [
+          primary ? normalizeSearchText(primary.scorer.teamName) : '',
+          primary ? normalizeSearchText(primary.scorer.teamNameAr) : '',
+          clubTargetNorm,
+        ].filter(Boolean);
+
+        const standRows = await loadStandingsRows(searchLeagueId);
+        const hitSt = standRows.find((r) => matchesCandidate(`${r.teamName} ${r.teamNameAr}`, searchTeamQueries));
+        if (hitSt) {
+          clubStanding = hitSt;
+          clubLeagueId = searchLeagueId;
+          clubTotalTeams = standRows.length;
+        }
+      }
+
+      const payload = {
+        found: Boolean(primary || clubStanding),
+        playerScorers: playerEntries,
+        leagueId: clubLeagueId || primary?.leagueId || null,
+        leagueName: (clubLeagueId && LEAGUE_META[clubLeagueId]?.name) || primary?.leagueName || null,
+        leagueNameAr: (clubLeagueId && LEAGUE_META[clubLeagueId]?.nameAr) || primary?.leagueNameAr || null,
+        totalTeams: clubTotalTeams,
+        standing: clubStanding,
+      };
+      setCached(cacheKey, payload, 180_000);
+      res.setHeader('Cache-Control', 'public, max-age=180');
+      res.json(payload);
+    } catch {
+      res.json({ found: false });
+    }
+  });
+
   if (process.env.NODE_ENV === 'production') {
+    app.set('trust proxy', 1);
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('/{*splat}', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    const indexPath = path.join(distPath, 'index.html');
+    const indexHtmlTemplate = fs.readFileSync(indexPath, 'utf-8');
+    const setNoCacheHeaders = (res: express.Response) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    };
+    app.use(
+      express.static(distPath, {
+        index: false,
+        setHeaders(res, filePath) {
+          const base = path.basename(filePath);
+          if (base === 'manifest.webmanifest') {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+            setNoCacheHeaders(res);
+          } else if (
+            base === 'index.html' ||
+            base === 'sw.js' ||
+            base === 'registerSW.js'
+          ) {
+            setNoCacheHeaders(res);
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
+    app.get('*', (req, res) => {
+      setNoCacheHeaders(res);
+      const configuredUrl = process.env.APP_URL?.trim().replace(/\/+$/, '');
+      const rawHost = req.get('host') || '';
+      const safeHost = /^[a-zA-Z0-9.:-]+$/.test(rawHost) ? rawHost : '';
+      const isLocalHost = /^localhost(?::\d+)?$|^127\.0\.0\.1(?::\d+)?$/.test(safeHost);
+      const origin =
+        safeHost && !isLocalHost
+          ? `${req.protocol === 'https' ? 'https' : 'http'}://${safeHost}`
+          : configuredUrl && /^https?:\/\/[a-zA-Z0-9.:-]+$/.test(configuredUrl)
+            ? configuredUrl
+            : safeHost
+              ? `${req.protocol === 'https' ? 'https' : 'http'}://${safeHost}`
+              : '';
+
+      if (!origin) {
+        res.type('html').send(indexHtmlTemplate);
+        return;
+      }
+
+      const safeOrigin = escapeHtmlAttr(origin);
+      const imageUrl = `${safeOrigin}/og-cover.jpg`;
+      const canonicalTag = `<link rel="canonical" href="${safeOrigin}/" />\n    <meta property="og:url" content="${safeOrigin}/" />`;
+      const rendered = indexHtmlTemplate
+        .replace(/content="\/og-cover\.jpg"/g, `content="${imageUrl}"`)
+        .replace('</head>', `    ${canonicalTag}\n  </head>`);
+      res.type('html').send(rendered);
     });
   } else {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
+    });
+    // Vite 8 still injects /@vite/client and attempts a WebSocket connection even
+    // when hmr/ws are false. Replace the WebSocket transport with a connected
+    // no-op so no WebSocket is opened and plugins like vite-plugin-pwa calling
+    // import.meta.hot.send() do not throw SendBeforeConnectError.
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result) {
+          next();
+          return;
+        }
+        const patched = result.code.replace(
+          /const transport = normalizeModuleRunnerTransport\(\(\(\) => \{[\s\S]*?\}\)\(\)\);/,
+          'const transport = normalizeModuleRunnerTransport({ async connect() {}, async disconnect() {}, send() {} });'
+        );
+        res.type('application/javascript').send(patched);
+      } catch (err) {
+        next(err);
+      }
     });
     app.use(vite.middlewares);
   }

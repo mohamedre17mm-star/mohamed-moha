@@ -7,6 +7,8 @@ export const TRANSLATIONS: Record<
     nav: {
       matches: string;
       standings: string;
+      predictions: string;
+      news: string;
       fennecs: string;
       favorites: string;
       liveCta: string;
@@ -72,10 +74,54 @@ export const TRANSLATIONS: Record<
       h2hHistoryTitle: string;
       h2hNoHistory: string;
       h2hDrawLabel: string;
+      h2hBtts: string;
+      h2hOver25: string;
+      h2hBiggestWin: string;
+      h2hRecentStreak: string;
+      h2hAllCompetitions: string;
+      h2hViewFull: string;
+      h2hPerMatch: string;
+      goalReplayTitle: string;
+      replayGoal: string;
+      minuteByMinute: string;
+      noCommentary: string;
+      fanZoneTab: string;
+      pollTitle: string;
+      pollVoteHint: string;
+      drawOption: string;
+      totalVotes: string;
+      signInGoogle: string;
+      signOut: string;
+      signInPrompt: string;
+      commentsTitle: string;
+      commentPlaceholder: string;
+      postComment: string;
+      deleteComment: string;
+      noComments: string;
+      supporting: string;
+      neutralFan: string;
+      localModeHint: string;
+      syncError: string;
+      standingsTab: string;
+      standingsQuickTitle: string;
+      standingsQuickBtn: string;
+      formationLabel: string;
+      startersLabel: string;
+      benchLabel: string;
+      noLineupsYet: string;
+      adminBadge: string;
     };
     standings: {
       title: string;
       subtitle: string;
+      standingsTab: string;
+      scorersTab: string;
+      scorersTitle: string;
+      scorersSubtitle: string;
+      player: string;
+      goals: string;
+      matchesPlayed: string;
+      emptyScorers: string;
       rank: string;
       club: string;
       played: string;
@@ -112,6 +158,19 @@ export const TRANSLATIONS: Record<
       browseMatches: string;
       quickPick: string;
       matchesTitle: string;
+      alertsTitle: string;
+      alertsDesc: string;
+      alertsEnabled: string;
+      alertsSound: string;
+      alertsBrowser: string;
+      alertsBrowserGranted: string;
+      alertsBrowserDenied: string;
+      alertsTestBtn: string;
+      goalAlertLabel: string;
+      kickoffAlertLabel: string;
+      lineupAlertLabel: string;
+      alertsKickoffToggle: string;
+      alertsLineupToggle: string;
     };
     states: {
       loadingMatches: string;
@@ -125,13 +184,71 @@ export const TRANSLATIONS: Record<
       tagline: string;
       rights: string;
     };
+    news: {
+      title: string;
+      subtitle: string;
+      allCategories: string;
+      breakingCat: string;
+      transfersCat: string;
+      algeriaCat: string;
+      europeCat: string;
+      worldCat: string;
+      readMore: string;
+      openSource: string;
+      refresh: string;
+      empty: string;
+      latestTag: string;
+      translateLabel: string;
+      translateToAr: string;
+      translating: string;
+      translatedBadge: string;
+      originalText: string;
+      translateError: string;
+      translateNeedsKey: string;
+      breakingTicker: string;
+      liveUpdates: string;
+      lastUpdated: string;
+      justNow: string;
+      minsAgo: string;
+      hoursAgo: string;
+      daysAgo: string;
+    };
+    predictions: {
+      title: string;
+      subtitle: string;
+      generateBtn: string;
+      generating: string;
+      predictedScore: string;
+      confidence: string;
+      recommendedPick: string;
+      bttsYes: string;
+      bttsNo: string;
+      over25Yes: string;
+      under25: string;
+      keyPlayers: string;
+      reasoningTitle: string;
+      homeWin: string;
+      draw: string;
+      awayWin: string;
+      needsKeyError: string;
+      genericError: string;
+      emptyMatches: string;
+      refreshBtn: string;
+    };
+    updateBanner: {
+      title: string;
+      desc: string;
+      btn: string;
+    };
   }
 > = {
   ar: {
     dir: 'rtl',
     nav: {
       matches: 'المباريات',
-      standings: 'الترتيب',
+      standings: 'الترتيب والهدافون',
+      predictions: 'التوقعات',
+      news: 'الأخبار',
       fennecs: 'الخضر',
       favorites: 'المفضلة',
       liveCta: 'مباشر الآن',
@@ -198,10 +315,54 @@ export const TRANSLATIONS: Record<
       h2hHistoryTitle: 'سجل اللقاءات السابقة',
       h2hNoHistory: 'لا يتوفر سجل مواجهات سابقة لهذه المباراة حالياً.',
       h2hDrawLabel: 'تعادل',
+      h2hBtts: 'تسجيل الفريقين (BTTS)',
+      h2hOver25: 'أكثر من 2.5 هدف',
+      h2hBiggestWin: 'أكبر فوز مسجل',
+      h2hRecentStreak: 'نتائج آخر اللقاءات',
+      h2hAllCompetitions: 'كل البطولات',
+      h2hViewFull: 'التفاصيل الكاملة',
+      h2hPerMatch: 'هدف / لقاء',
+      goalReplayTitle: 'إعادة الأهداف على الملعب (2D)',
+      replayGoal: 'إعادة اللقطة',
+      minuteByMinute: 'التعليق المباشر دقيقة بدقيقة',
+      noCommentary: 'التعليق التفصيلي سيتوفر مع انطلاق أحداث المباراة.',
+      fanZoneTab: 'توقعات وتعليقات',
+      pollTitle: 'من سيفوز في هذه المباراة؟',
+      pollVoteHint: 'صوّت لتوقعك وشاهد رأي الجماهير مباشرة',
+      drawOption: 'تعادل',
+      totalVotes: 'مجموع الأصوات',
+      signInGoogle: 'الدخول بحساب Google',
+      signOut: 'خروج',
+      signInPrompt: 'سجّل الدخول بحساب Google للمشاركة في التصويت والتعليقات المباشرة مع بقية المشجعين.',
+      commentsTitle: 'تعليقات المشجعين',
+      commentPlaceholder: 'اكتب تعليقك أو توقعك للمباراة...',
+      postComment: 'نشر التعليق',
+      deleteComment: 'حذف',
+      noComments: 'كن أول من يعلق على هذه المباراة.',
+      supporting: 'يشجع',
+      neutralFan: 'محايد',
+      localModeHint: 'وضع المعاينة المحلي — سجّل الدخول للمزامنة الفورية مع كل الأجهزة.',
+      syncError: 'تعذر إرسال البيانات الآن، حاول مرة أخرى.',
+      standingsTab: 'الترتيب',
+      standingsQuickTitle: 'موقع الفريقين في جدول الترتيب',
+      standingsQuickBtn: 'عرض الترتيب الكامل',
+      formationLabel: 'التشكيل التكتيكي',
+      startersLabel: 'التشكيلة الأساسية',
+      benchLabel: 'البدلاء',
+      noLineupsYet: 'ستظهر التشكيلة الرسمية وصور اللاعبين فور إعلانها قبل المباراة.',
+      adminBadge: 'أدمين',
     },
     standings: {
       title: 'جدول الترتيب',
       subtitle: 'الترتيب الرسمي للأندية وفارق الأهداف ونقاط الموسم',
+      standingsTab: 'الترتيب',
+      scorersTab: 'الهدافون',
+      scorersTitle: 'قائمة الهدافين',
+      scorersSubtitle: 'أفضل هدافي البطولة وعدد المباريات والأهداف المسجلة',
+      player: 'اللاعب',
+      goals: 'الأهداف',
+      matchesPlayed: 'المباريات',
+      emptyScorers: 'قائمة الهدافين غير متوفرة حالياً لهذه البطولة.',
       rank: '#',
       club: 'الفريق',
       played: 'ل',
@@ -238,6 +399,19 @@ export const TRANSLATIONS: Record<
       browseMatches: 'استعراض المباريات',
       quickPick: 'أندية مقترحة للمتابعة',
       matchesTitle: 'مباريات فرقك المفضلة',
+      alertsTitle: 'تنبيهات أهداف أنديتك المفضلة',
+      alertsDesc: 'استلم إشعاراً فورياً مع صافرة صوتية عند تسجيل هدف لفرقك المتابعة أثناء التحديث المباشر.',
+      alertsEnabled: 'تفعيل تنبيهات الأهداف',
+      alertsSound: 'صوت صافرة الهدف',
+      alertsBrowser: 'إشعارات المتصفح',
+      alertsBrowserGranted: 'مفعّلة',
+      alertsBrowserDenied: 'مرفوضة من المتصفح',
+      alertsTestBtn: 'تجربة التنبيه',
+      goalAlertLabel: 'هدف جديد!',
+      kickoffAlertLabel: 'انطلاق المباراة!',
+      lineupAlertLabel: 'إعلان التشكيلة الرسمية!',
+      alertsKickoffToggle: 'تنبيه بداية المباراة',
+      alertsLineupToggle: 'تنبيه تشكيلة الفريقين',
     },
     states: {
       loadingMatches: 'جاري جلب نتائج المباريات...',
@@ -248,8 +422,64 @@ export const TRANSLATIONS: Record<
       retry: 'إعادة المحاولة',
     },
     footer: {
-      tagline: 'ALGERIA SPORTS — منصة متابعة كرة القدم الجزائرية والعالمية',
+      tagline: 'ALGERIA SPORTS — منصة متابعة كرة القدم الجزائرية والعربية والعالمية',
       rights: 'جميع الأوقات بتوقيت الجزائر (CET / UTC+1)',
+    },
+    news: {
+      title: 'آخر الأخبار الرياضية والانتقالات',
+      subtitle: 'أخبار حصرية وعاجلة، سوق الانتقالات، البطولة الجزائرية، الدوريات العربية والعالمية.',
+      allCategories: 'كل الأخبار',
+      breakingCat: 'عاجل وحصري',
+      transfersCat: 'الانتقالات',
+      algeriaCat: 'الجزائر',
+      europeCat: 'أوروبا والأبطال',
+      worldCat: 'عربي وعالمي',
+      readMore: 'اقرأ التفاصيل',
+      openSource: 'المصدر الأصلي',
+      refresh: 'تحديث الأخبار',
+      empty: 'لا توجد أخبار متوفرة في هذا التصنيف حالياً.',
+      latestTag: 'آخر الأخبار',
+      translateLabel: 'ترجمة الخبر:',
+      translateToAr: 'ترجمة للعربية',
+      translating: 'جاري الترجمة...',
+      translatedBadge: 'مترجم',
+      originalText: 'النص الأصلي',
+      translateError: 'تعذر إتمام الترجمة حالياً، حاول مرة أخرى.',
+      translateNeedsKey: 'الترجمة الفورية تتطلب تفعيل مفتاح GEMINI_API_KEY في إعدادات المشروع.',
+      breakingTicker: 'عاجل الآن',
+      liveUpdates: 'تحديث لحظة بلحظة',
+      lastUpdated: 'آخر تحديث',
+      justNow: 'الآن',
+      minsAgo: 'منذ {n} د',
+      hoursAgo: 'منذ {n} س',
+      daysAgo: 'منذ {n} ي',
+    },
+    predictions: {
+      title: 'توقعات المباريات بالذكاء الاصطناعي',
+      subtitle: 'تحليلات فنية واحتمالات الفوز والنتيجة المتوقعة لمباريات الدوري الجزائري، البطولات العربية، ودوريات أوروبا.',
+      generateBtn: 'توليد التوقع الذكي',
+      generating: 'جاري التحليل...',
+      predictedScore: 'النتيجة المتوقعة',
+      confidence: 'نسبة الثقة',
+      recommendedPick: 'الاختيار المقترح',
+      bttsYes: 'الفريقان يسجلان: نعم',
+      bttsNo: 'الفريقان يسجلان: لا',
+      over25Yes: 'أكثر من 2.5 هدف',
+      under25: 'أقل من 2.5 هدف',
+      keyPlayers: 'لاعبون للحسم',
+      reasoningTitle: 'التحليل الفني',
+      homeWin: 'فوز المضيف',
+      draw: 'تعادل',
+      awayWin: 'فوز الضيف',
+      needsKeyError: 'خدمة التوقعات بالذكاء الاصطناعي تتطلب تفعيل GEMINI_API_KEY في Settings > Secrets.',
+      genericError: 'تعذر توليد التوقع الآن، حاول مرة أخرى.',
+      emptyMatches: 'لا توجد مباريات متاحة للتوقع في هذا اليوم.',
+      refreshBtn: 'إعادة التوقع',
+    },
+    updateBanner: {
+      title: 'تحديث جديد متوفر للتطبيق',
+      desc: 'تمت إضافة ميزات وبطولات عربية جديدة — اضغط لتحديث التطبيق فوراً.',
+      btn: 'تحديث الآن',
     },
   },
   fr: {
@@ -257,6 +487,8 @@ export const TRANSLATIONS: Record<
     nav: {
       matches: 'Matchs',
       standings: 'Classement',
+      predictions: 'Pronostics IA',
+      news: 'Actualités',
       fennecs: 'Fennecs',
       favorites: 'Favoris',
       liveCta: 'En Direct',
@@ -323,10 +555,54 @@ export const TRANSLATIONS: Record<
       h2hHistoryTitle: 'Historique des rencontres',
       h2hNoHistory: 'Aucun historique récent disponible pour cette affiche.',
       h2hDrawLabel: 'Nul',
+      h2hBtts: 'Les 2 équipes marquent',
+      h2hOver25: 'Plus de 2,5 buts',
+      h2hBiggestWin: 'Plus large victoire',
+      h2hRecentStreak: 'Série récente',
+      h2hAllCompetitions: 'Toutes compétitions',
+      h2hViewFull: 'Historique complet',
+      h2hPerMatch: 'buts / match',
+      goalReplayTitle: 'Replay des buts sur le terrain (2D)',
+      replayGoal: 'Rejouer',
+      minuteByMinute: 'Commentaire minute par minute',
+      noCommentary: 'Le commentaire en direct apparaîtra dès le coup d’envoi.',
+      fanZoneTab: 'Pronostics & Avis',
+      pollTitle: 'Qui va gagner ce match ?',
+      pollVoteHint: 'Votez et suivez l’avis des supporters en temps réel',
+      drawOption: 'Match nul',
+      totalVotes: 'Total des votes',
+      signInGoogle: 'Connexion Google',
+      signOut: 'Déconnexion',
+      signInPrompt: 'Connectez-vous avec Google pour voter et publier des commentaires partagés.',
+      commentsTitle: 'Fil des supporters',
+      commentPlaceholder: 'Partagez votre avis sur le match...',
+      postComment: 'Publier',
+      deleteComment: 'Supprimer',
+      noComments: 'Soyez le premier supporter à commenter.',
+      supporting: 'Soutient',
+      neutralFan: 'Neutre',
+      localModeHint: 'Mode local — connectez-vous pour synchroniser sur tous les appareils.',
+      syncError: 'Impossible d’enregistrer pour le moment.',
+      standingsTab: 'Classement',
+      standingsQuickTitle: 'Position des deux équipes',
+      standingsQuickBtn: 'Voir le classement',
+      formationLabel: 'Schéma tactique',
+      startersLabel: 'Onze de départ',
+      benchLabel: 'Remplaçants',
+      noLineupsYet: 'Les compositions officielles et photos apparaîtront dès leur annonce.',
+      adminBadge: 'Admin',
     },
     standings: {
       title: 'Classements',
       subtitle: 'Tableau officiel des championnats, différence de buts et points',
+      standingsTab: 'Classement',
+      scorersTab: 'Buteurs',
+      scorersTitle: 'Meilleurs buteurs',
+      scorersSubtitle: 'Classement des buteurs, matchs joués et réalisations',
+      player: 'Joueur',
+      goals: 'Buts',
+      matchesPlayed: 'MJ',
+      emptyScorers: 'Classement des buteurs indisponible pour cette compétition.',
       rank: '#',
       club: 'Équipe',
       played: 'J',
@@ -363,6 +639,19 @@ export const TRANSLATIONS: Record<
       browseMatches: 'Voir les matchs',
       quickPick: 'Clubs populaires à suivre',
       matchesTitle: 'Matchs de vos favoris',
+      alertsTitle: 'Alertes buts de vos favoris',
+      alertsDesc: 'Recevez une alerte et un coup de sifflet dès qu’un club suivi marque un but.',
+      alertsEnabled: 'Activer les alertes buts',
+      alertsSound: 'Sifflet sonore',
+      alertsBrowser: 'Notifications navigateur',
+      alertsBrowserGranted: 'Activées',
+      alertsBrowserDenied: 'Bloquées par le navigateur',
+      alertsTestBtn: 'Tester l’alerte',
+      goalAlertLabel: 'BUT !',
+      kickoffAlertLabel: 'Coup d’envoi !',
+      lineupAlertLabel: 'Compositions officielles !',
+      alertsKickoffToggle: 'Alerte coup d’envoi',
+      alertsLineupToggle: 'Alerte compositions',
     },
     states: {
       loadingMatches: 'Chargement des scores...',
@@ -373,8 +662,64 @@ export const TRANSLATIONS: Record<
       retry: 'Réessayer',
     },
     footer: {
-      tagline: 'ALGERIA SPORTS — Portail football algérien et international',
+      tagline: 'ALGERIA SPORTS — Portail football algérien, arabe et international',
       rights: 'Heures affichées en heure d’Alger (UTC+1)',
+    },
+    news: {
+      title: 'Actualités & Mercato',
+      subtitle: 'Dernières infos exclusives, mercato, Ligue 1 Mobilis, championnats arabes et mondiaux.',
+      allCategories: 'Toutes',
+      breakingCat: 'Exclusif',
+      transfersCat: 'Mercato',
+      algeriaCat: 'Algérie',
+      europeCat: 'Europe & LDC',
+      worldCat: 'Arabe & Monde',
+      readMore: 'Lire l’article',
+      openSource: 'Source officielle',
+      refresh: 'Actualiser',
+      empty: 'Aucune actualité disponible dans cette catégorie.',
+      latestTag: 'À la une',
+      translateLabel: 'Traduire :',
+      translateToAr: 'Traduire en arabe',
+      translating: 'Traduction...',
+      translatedBadge: 'Traduit',
+      originalText: 'Original',
+      translateError: 'Impossible de traduire cet article pour le moment.',
+      translateNeedsKey: 'La traduction instantanée nécessite GEMINI_API_KEY dans les paramètres.',
+      breakingTicker: 'En direct',
+      liveUpdates: 'Mise à jour en temps réel',
+      lastUpdated: 'Mis à jour',
+      justNow: 'À l’instant',
+      minsAgo: 'Il y a {n} min',
+      hoursAgo: 'Il y a {n} h',
+      daysAgo: 'Il y a {n} j',
+    },
+    predictions: {
+      title: 'Pronostics IA des Matchs',
+      subtitle: 'Analyses tactiques, probabilités et scores prédits pour la Ligue 1, les ligues arabes et l’Europe.',
+      generateBtn: 'Générer le pronostic IA',
+      generating: 'Analyse en cours...',
+      predictedScore: 'Score prédit',
+      confidence: 'Confiance',
+      recommendedPick: 'Choix conseillé',
+      bttsYes: 'Les 2 marquent : Oui',
+      bttsNo: 'Les 2 marquent : Non',
+      over25Yes: '+2,5 buts',
+      under25: '-2,5 buts',
+      keyPlayers: 'Joueurs clés',
+      reasoningTitle: 'Analyse tactique',
+      homeWin: 'Domicile',
+      draw: 'Nul',
+      awayWin: 'Extérieur',
+      needsKeyError: 'Les pronostics IA nécessitent GEMINI_API_KEY dans Settings > Secrets.',
+      genericError: 'Impossible de générer ce pronostic pour le moment.',
+      emptyMatches: 'Aucun match disponible pour ce jour.',
+      refreshBtn: 'Actualiser',
+    },
+    updateBanner: {
+      title: 'Nouvelle version disponible',
+      desc: 'De nouvelles ligues arabes et fonctions sont prêtes. Mettez à jour maintenant.',
+      btn: 'Mettre à jour',
     },
   },
   en: {
@@ -382,6 +727,8 @@ export const TRANSLATIONS: Record<
     nav: {
       matches: 'Matches',
       standings: 'Standings',
+      predictions: 'AI Picks',
+      news: 'News',
       fennecs: 'Fennecs',
       favorites: 'Favorites',
       liveCta: 'Live Now',
@@ -448,10 +795,54 @@ export const TRANSLATIONS: Record<
       h2hHistoryTitle: 'Previous Meetings',
       h2hNoHistory: 'No recent head-to-head history available for this fixture.',
       h2hDrawLabel: 'Draw',
+      h2hBtts: 'Both Teams Scored',
+      h2hOver25: 'Over 2.5 Goals',
+      h2hBiggestWin: 'Biggest Victory',
+      h2hRecentStreak: 'Recent H2H Form',
+      h2hAllCompetitions: 'All Competitions',
+      h2hViewFull: 'Full H2H Breakdown',
+      h2hPerMatch: 'goals / match',
+      goalReplayTitle: '2D Pitch Goal Replay',
+      replayGoal: 'Replay Goal',
+      minuteByMinute: 'Minute-by-Minute Commentary',
+      noCommentary: 'Live play-by-play commentary will appear once action begins.',
+      fanZoneTab: 'Poll & Comments',
+      pollTitle: 'Who will win this match?',
+      pollVoteHint: 'Cast your prediction and see live fan consensus',
+      drawOption: 'Draw',
+      totalVotes: 'Total votes',
+      signInGoogle: 'Sign in with Google',
+      signOut: 'Sign out',
+      signInPrompt: 'Sign in with Google to cast your match prediction and post live fan comments.',
+      commentsTitle: 'Fan Comments',
+      commentPlaceholder: 'Share your thoughts on this match...',
+      postComment: 'Post Comment',
+      deleteComment: 'Delete',
+      noComments: 'Be the first fan to comment on this match.',
+      supporting: 'Backing',
+      neutralFan: 'Neutral',
+      localModeHint: 'Local mode — sign in to sync predictions and comments across devices.',
+      syncError: 'Could not save right now, please retry.',
+      standingsTab: 'Standings',
+      standingsQuickTitle: 'League table position',
+      standingsQuickBtn: 'View full table',
+      formationLabel: 'Formation',
+      startersLabel: 'Starting XI',
+      benchLabel: 'Substitutes',
+      noLineupsYet: 'Official starting XIs and player photos appear once announced.',
+      adminBadge: 'Admin',
     },
     standings: {
       title: 'League Standings',
       subtitle: 'Official table standings, goal difference, and points',
+      standingsTab: 'Standings',
+      scorersTab: 'Top Scorers',
+      scorersTitle: 'Top Scorers',
+      scorersSubtitle: 'Leading goalscorers across the competition',
+      player: 'Player',
+      goals: 'Goals',
+      matchesPlayed: 'MP',
+      emptyScorers: 'Top scorers data is currently unavailable for this league.',
       rank: '#',
       club: 'Club',
       played: 'P',
@@ -488,6 +879,19 @@ export const TRANSLATIONS: Record<
       browseMatches: 'Browse Matches',
       quickPick: 'Popular Clubs to Follow',
       matchesTitle: 'Matches for Your Clubs',
+      alertsTitle: 'Favorite Club Goal Alerts',
+      alertsDesc: 'Get an instant alert and whistle chime whenever one of your followed clubs scores.',
+      alertsEnabled: 'Enable goal alerts',
+      alertsSound: 'Goal whistle chime',
+      alertsBrowser: 'Browser notifications',
+      alertsBrowserGranted: 'Enabled',
+      alertsBrowserDenied: 'Blocked by browser',
+      alertsTestBtn: 'Preview alert',
+      goalAlertLabel: 'GOAL!',
+      kickoffAlertLabel: 'Match Kickoff!',
+      lineupAlertLabel: 'Lineups Announced!',
+      alertsKickoffToggle: 'Kickoff alerts',
+      alertsLineupToggle: 'Starting lineups alerts',
     },
     states: {
       loadingMatches: 'Fetching live scores...',
@@ -498,8 +902,64 @@ export const TRANSLATIONS: Record<
       retry: 'Try Again',
     },
     footer: {
-      tagline: 'ALGERIA SPORTS — Algerian & Global Football Scoreboard',
+      tagline: 'ALGERIA SPORTS — Algerian, Arab & Global Football Scoreboard',
       rights: 'All kickoff times shown in Algiers Time (UTC+1)',
+    },
+    news: {
+      title: 'Breaking News & Transfers',
+      subtitle: 'Exclusive headlines, transfer market moves, Algerian Ligue 1 & 2, Arab and world football.',
+      allCategories: 'All News',
+      breakingCat: 'Breaking',
+      transfersCat: 'Transfers',
+      algeriaCat: 'Algeria',
+      europeCat: 'Europe & UCL',
+      worldCat: 'Arab & World',
+      readMore: 'Read Story',
+      openSource: 'Original Source',
+      refresh: 'Refresh',
+      empty: 'No news stories available in this category right now.',
+      latestTag: 'Latest',
+      translateLabel: 'Translate:',
+      translateToAr: 'Translate to Arabic',
+      translating: 'Translating...',
+      translatedBadge: 'Translated',
+      originalText: 'Original',
+      translateError: 'Unable to translate this article right now.',
+      translateNeedsKey: 'Instant translation requires GEMINI_API_KEY in Settings > Secrets.',
+      breakingTicker: 'Breaking',
+      liveUpdates: 'Live Updates',
+      lastUpdated: 'Updated',
+      justNow: 'Just now',
+      minsAgo: '{n}m ago',
+      hoursAgo: '{n}h ago',
+      daysAgo: '{n}d ago',
+    },
+    predictions: {
+      title: 'AI Match Predictions',
+      subtitle: 'Win probabilities, predicted scores, and tactical breakdowns for Algeria, Arab leagues, and global football.',
+      generateBtn: 'Generate AI Pick',
+      generating: 'Analyzing...',
+      predictedScore: 'Predicted Score',
+      confidence: 'Confidence',
+      recommendedPick: 'Recommended Pick',
+      bttsYes: 'Both Teams Score: Yes',
+      bttsNo: 'Both Teams Score: No',
+      over25Yes: 'Over 2.5 Goals',
+      under25: 'Under 2.5 Goals',
+      keyPlayers: 'Key Players',
+      reasoningTitle: 'Tactical Insight',
+      homeWin: 'Home',
+      draw: 'Draw',
+      awayWin: 'Away',
+      needsKeyError: 'AI predictions require GEMINI_API_KEY configured in Settings > Secrets.',
+      genericError: 'Could not generate a prediction right now.',
+      emptyMatches: 'No fixtures available to predict for this date.',
+      refreshBtn: 'Refresh Pick',
+    },
+    updateBanner: {
+      title: 'New App Update Ready',
+      desc: 'New Arab leagues and features are available — tap to update immediately.',
+      btn: 'Update Now',
     },
   },
 };

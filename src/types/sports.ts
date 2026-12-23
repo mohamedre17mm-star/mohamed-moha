@@ -2,21 +2,49 @@ export type MatchStatus = 'live' | 'finished' | 'scheduled' | 'postponed';
 
 export type LeagueId =
   | 'all'
-  | 'dz.1'
-  | 'algeria.nt'
   | 'uefa.champions'
-  | 'uefa.europa'
-  | 'uefa.europa.conf'
   | 'eng.1'
-  | 'eng.league_cup'
   | 'esp.1'
-  | 'esp.copa_del_rey'
-  | 'fra.1'
   | 'ita.1'
   | 'ger.1'
+  | 'fra.1'
+  | 'uefa.europa'
+  | 'uefa.europa.conf'
+  | 'eng.fa'
+  | 'eng.league_cup'
+  | 'esp.copa_del_rey'
+  | 'ita.coppa_italia'
+  | 'ger.dfb_pokal'
+  | 'por.1'
+  | 'ned.1'
+  | 'tur.1'
+  | 'bel.1'
+  | 'sau.1'
+  | 'bra.1'
+  | 'arg.1'
+  | 'usa.1'
   | 'caf.champions'
+  | 'caf.confed'
   | 'caf.nations'
-  | 'fifa.world';
+  | 'fifa.world'
+  | 'algeria.nt'
+  | 'dz.1'
+  | 'dz.2'
+  | 'egy.1'
+  | 'tun.1'
+  | 'mar.1'
+  | 'qat.1'
+  | 'esp.super_cup'
+  | 'ita.super_cup'
+  | 'uefa.nations'
+  | 'uefa.super_cup'
+  | 'fra.coupe_de_france'
+  | 'afc.champions'
+  | 'conmebol.libertadores'
+  | 'concacaf.champions'
+  | 'fifa.cwc'
+  | 'fifa.friendly'
+  | 'world.other';
 
 export interface TeamInfo {
   id: string;
@@ -126,18 +154,159 @@ export interface HeadToHeadSummary {
   homeGoals: number;
   awayGoals: number;
   avgGoalsPerMatch: string;
+  avgHomeGoals?: string;
+  avgAwayGoals?: string;
   cleanSheetsHome: number;
   cleanSheetsAway: number;
+  bothScoredPct?: number;
+  over25Pct?: number;
+  biggestWin?: {
+    score: string;
+    date: string;
+    winnerTeam: string;
+    winnerTeamAr: string;
+    winnerSide: 'home' | 'away';
+  };
+  recentTrend?: Array<'home' | 'draw' | 'away'>;
   meetings: HeadToHeadMeeting[];
   source: 'live' | 'archive';
+}
+
+export interface CommentaryItem {
+  id: string;
+  minute: string;
+  text: string;
+  isGoal: boolean;
+  teamSide?: 'home' | 'away';
+  playerName?: string;
+  fieldPositionX?: number;
+  fieldPositionY?: number;
+}
+
+export interface TopScorerRow {
+  rank: number;
+  playerId: string;
+  playerName: string;
+  teamName: string;
+  teamNameAr: string;
+  teamShortName: string;
+  teamLogo?: string;
+  matches: number;
+  goals: number;
+}
+
+export interface TopScorersResponse {
+  leagueId: Exclude<LeagueId, 'all'>;
+  leagueName: string;
+  leagueNameAr: string;
+  season: string;
+  rows: TopScorerRow[];
+  source: 'live' | 'schedule';
+}
+
+export interface PlayerMatchStats {
+  minutes?: number;
+  goals?: number;
+  assists?: number;
+  shots?: number;
+  shotsOnTarget?: number;
+  passes?: number;
+  passPct?: string;
+  keyPasses?: number;
+  tackles?: number;
+  fouls?: number;
+  foulsDrawn?: number;
+  saves?: number;
+  offsides?: number;
+  yellowCards?: number;
+  redCards?: number;
+  rating?: string;
+}
+
+export interface CoachInfo {
+  name: string;
+  nameAr?: string;
+  photoUrl?: string;
+  nationality?: string;
+  club?: string;
+  formation?: string;
+}
+
+export interface LineupPlayer {
+  id?: string;
+  name: string;
+  shortName?: string;
+  jersey?: string;
+  position?: string;
+  formationPlace?: number;
+  photoUrl?: string;
+  jerseyImgUrl?: string;
+  isStarter?: boolean;
+  yellowCard?: boolean;
+  redCard?: boolean;
+  scored?: boolean;
+  subbedOut?: boolean;
+  stats?: PlayerMatchStats;
 }
 
 export interface MatchDetailResponse {
   match: MatchItem;
   stats?: MatchStat[];
+  commentary?: CommentaryItem[];
   homeLineup: string[];
   awayLineup: string[];
+  homeLineupPlayers?: LineupPlayer[];
+  awayLineupPlayers?: LineupPlayer[];
+  homeFormation?: string;
+  awayFormation?: string;
+  homeCoach?: CoachInfo;
+  awayCoach?: CoachInfo;
   referee?: string;
   attendance?: string;
   h2h?: HeadToHeadSummary;
+}
+
+export type NewsCategory = 'all' | 'breaking' | 'transfers' | 'algeria' | 'europe' | 'world';
+
+export interface NewsArticle {
+  id: string;
+  category: Exclude<NewsCategory, 'all'>;
+  categoryLabel: string;
+  categoryLabelAr: string;
+  categoryLabelFr: string;
+  title: string;
+  titleAr?: string;
+  titleFr?: string;
+  summary: string;
+  summaryAr?: string;
+  summaryFr?: string;
+  body?: string;
+  bodyAr?: string;
+  bodyFr?: string;
+  imageUrl: string;
+  publishedAt: string;
+  sourceName: string;
+  externalUrl?: string;
+  originalLang?: 'ar' | 'fr' | 'en';
+}
+
+export interface NewsResponse {
+  fetchedAt: string;
+  articles: NewsArticle[];
+}
+
+export interface MatchPredictionResult {
+  matchId: string;
+  homeWinPct: number;
+  drawPct: number;
+  awayWinPct: number;
+  predictedScore: string;
+  confidencePct: number;
+  recommendedPick: string;
+  bothTeamsToScore: boolean;
+  over25Goals: boolean;
+  reasoning: string;
+  keyPlayers: string[];
+  lang: 'ar' | 'fr' | 'en';
+  generatedAt: string;
 }
