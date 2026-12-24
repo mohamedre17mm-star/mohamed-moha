@@ -28,6 +28,7 @@ import type {
 import { ClubBadge } from './ClubBadge';
 import type { EntityDetailPayload } from './EntityDetailModal';
 import { LineupPitchView } from './LineupPitchView';
+import { MatchChannelsPanel } from './MatchChannelsPanel';
 import { MatchFanZone } from './MatchFanZone';
 import { ShareMatchModal } from './ShareMatchModal';
 import { SmartVideoPlayer } from './SmartVideoPlayer';
@@ -57,7 +58,7 @@ export function MatchDetailModal({
 }: MatchDetailModalProps) {
   const t = TRANSLATIONS[lang];
   const [innerTab, setInnerTab] = useState<
-    'timeline' | 'live' | 'goals' | 'standings' | 'fanZone' | 'stats' | 'h2h' | 'lineups'
+    'timeline' | 'live' | 'channels' | 'goals' | 'standings' | 'fanZone' | 'stats' | 'h2h' | 'lineups'
   >('timeline');
   const [loadingExtra, setLoadingExtra] = useState(false);
   const [extraStats, setExtraStats] = useState<MatchStat[]>([]);
@@ -497,12 +498,24 @@ export function MatchDetailModal({
               </span>
               {(() => {
                 const channelLabel = getBroadcastChannel(match, lang);
-                return channelLabel ? (
-                  <span className="inline-flex items-center gap-1 text-sky-300 font-semibold">
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setInnerTab('channels')}
+                    className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 font-semibold cursor-pointer underline-offset-2 hover:underline"
+                  >
                     <Tv className="w-3.5 h-3.5" />
-                    {channelLabel}
-                  </span>
-                ) : null;
+                    <span>
+                      {channelLabel
+                        ? channelLabel
+                        : lang === 'ar'
+                        ? 'القنوات والترددات'
+                        : lang === 'fr'
+                        ? 'Chaînes & Fréq.'
+                        : 'Channels & Freq.'}
+                    </span>
+                  </button>
+                );
               })()}
               {referee && <span>{referee}</span>}
             </div>
@@ -570,6 +583,15 @@ export function MatchDetailModal({
                     },
                   ]
                 : []),
+              {
+                id: 'channels' as const,
+                label:
+                  lang === 'ar'
+                    ? 'القنوات والترددات'
+                    : lang === 'fr'
+                    ? 'Chaînes & Fréq.'
+                    : 'Channels',
+              },
               ...(match.status !== 'scheduled'
                 ? [
                     {
@@ -605,6 +627,9 @@ export function MatchDetailModal({
               )}
               {tab.id === 'live' && (
                 <Radio className="w-3 h-3 text-blue-600 animate-pulse shrink-0" />
+              )}
+              {tab.id === 'channels' && (
+                <Tv className="w-3 h-3 text-sky-500 dark:text-sky-400 shrink-0" />
               )}
               <span>{tab.label}</span>
             </button>
@@ -854,9 +879,15 @@ export function MatchDetailModal({
                           </div>
                         </div>
                       )}
+                      <div className="pt-2">
+                        <MatchChannelsPanel lang={lang} match={match} />
+                      </div>
                     </div>
                   );
                 })()}
+                {innerTab === 'channels' && (
+                  <MatchChannelsPanel lang={lang} match={match} />
+                )}
                 {innerTab === 'goals' && match.status !== 'scheduled' && (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
