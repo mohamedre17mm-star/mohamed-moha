@@ -13,6 +13,7 @@ import {
   parseEspnScorers,
   parseEspnStandings,
   parseEspnSummary,
+  toArabicTeam,
   type EspnNewsResponse,
   type EspnScoreboardEvent,
   type EspnStandingEntry,
@@ -81,9 +82,9 @@ export async function loadMatchesWithFallback(dateIso: string): Promise<MatchesR
   try {
     const data = await fetchJsonSafe<MatchesResponse>(
       `/api/matches?date=${encodeURIComponent(dateIso)}`,
-      5000
+      8500
     );
-    if (data && Array.isArray(data.matches)) {
+    if (data && Array.isArray(data.matches) && data.matches.length > 0) {
       const sorted = {
         ...data,
         matches: [...data.matches].sort(compareMatchesByStrengthAndLive),
@@ -153,7 +154,109 @@ export async function loadMatchesWithFallback(dateIso: string): Promise<MatchesR
       };
     });
 
-    const allMatches = [...knownMatches, ...extraMatches].sort(compareMatchesByStrengthAndLive);
+    // Static-hosting fallback: also check Algerian Ligue 1 directly via CORS-enabled TheSportsDB (key 123, id 4753)
+    const dzMatches: MatchItem[] = [];
+    try {
+      const [dzNext, dzPast] = await Promise.all([
+        fetchJsonSafe<{
+          events?: Array<{
+            idEvent: string;
+            dateEvent?: string;
+            strTime?: string;
+            strHomeTeam: string;
+            strAwayTeam: string;
+            idHomeTeam?: string;
+            idAwayTeam?: string;
+            intHomeScore?: string | null;
+            intAwayScore?: string | null;
+            intRound?: string;
+            strVenue?: string;
+            strHomeTeamBadge?: string;
+            strAwayTeamBadge?: string;
+          }>;
+        }>('https://www.thesportsdb.com/api/v1/json/123/eventsnextleague.php?id=4753', 4500).catch(
+          () => ({ events: [] })
+        ),
+        fetchJsonSafe<{
+          events?: Array<{
+            idEvent: string;
+            dateEvent?: string;
+            strTime?: string;
+            strHomeTeam: string;
+            strAwayTeam: string;
+            idHomeTeam?: string;
+            idAwayTeam?: string;
+            intHomeScore?: string | null;
+            intAwayScore?: string | null;
+            intRound?: string;
+            strVenue?: string;
+            strHomeTeamBadge?: string;
+            strAwayTeamBadge?: string;
+          }>;
+        }>('https://www.thesportsdb.com/api/v1/json/123/eventspastleague.php?id=4753', 4500).catch(
+          () => ({ events: [] })
+        ),
+      ]);
+      const combinedDz = [...(dzNext.events || []), ...(dzPast.events || [])];
+      const seenDz = new Set<string>();
+      for (const e of combinedDz) {
+        if (!e?.idEvent || e.dateEvent !== dateIso || seenDz.has(e.idEvent)) continue;
+        seenDz.add(e.idEvent);
+        const hasScore = e.intHomeScore !== null && e.intAwayScore !== null && e.intHomeScore !== undefined && e.intAwayScore !== undefined;
+        const status = hasScore ? ('finished' as const) : ('scheduled' as const);
+        const homeScore = hasScore ? Number.parseInt(String(e.intHomeScore), 10) : null;
+        const awayScore = hasScore ? Number.parseInt(String(e.intAwayScore), 10) : null;
+        const rawTime = (e.strTime || '17:00:00').slice(0, 5);
+        // Convert UTC feed time to Algeria UTC+1 display
+        const [hhNum, mmNum] = rawTime.split(':').map((n) => Number.parseInt(n, 10) || 0);
+        const dzHour = String((hhNum + 1) % 24).padStart(2, '0');
+        const kickoffTime = `${dzHour}:${String(mmNum).padStart(2, '0')}`;
+        dzMatches.push({
+          id: `dz.1:${e.idEvent}`,
+          leagueId: 'dz.1',
+          leagueName: LEAGUE_META['dz.1'].name,
+          leagueNameAr: LEAGUE_META['dz.1'].nameAr,
+          leagueNameFr: LEAGUE_META['dz.1'].nameFr,
+          country: 'Algeria',
+          status,
+          minuteDisplay: status === 'finished' ? 'FT' : kickoffTime,
+          kickoffIso: `${e.dateEvent}T${rawTime}:00Z`,
+          kickoffTime,
+          venue: e.strVenue || 'الجزائر · Ligue 1 Mobilis',
+          round: e.intRound ? `J${e.intRound}` : undefined,
+          home: {
+            id: e.idHomeTeam || `${e.idEvent}-h`,
+            name: e.strHomeTeam,
+            nameAr: toArabicTeam(e.strHomeTeam),
+            shortName: e.strHomeTeam.slice(0, 3).toUpperCase(),
+            logo: e.strHomeTeamBadge,
+            score: homeScore,
+            winner:
+              homeScore !== null && awayScore !== null ? homeScore > awayScore : undefined,
+          },
+          away: {
+            id: e.idAwayTeam || `${e.idEvent}-a`,
+            name: e.strAwayTeam,
+            nameAr: toArabicTeam(e.strAwayTeam),
+            shortName: e.strAwayTeam.slice(0, 3).toUpperCase(),
+            logo: e.strAwayTeamBadge,
+            score: awayScore,
+            winner:
+              homeScore !== null && awayScore !== null ? awayScore > homeScore : undefined,
+          },
+          events: [],
+          stats: [],
+          algerianSpotlight: 'البطولة الجزائرية · Ligue 1 Mobilis',
+          source: 'live',
+        });
+      }
+    } catch {
+      // ignore fallback errors
+    }
+
+    const allMatches = [...dzMatches, ...knownMatches, ...extraMatches].sort(
+      compareMatchesByStrengthAndLive
+    );
 
     const payload: MatchesResponse = {
       date: dateIso,
