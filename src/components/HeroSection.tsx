@@ -274,13 +274,13 @@ export function HeroSection({
           </div>
         </div>
 
-        {/* World Leagues & Cups Official Logos Strip Inside Cover (no country flags) */}
+        {/* Static World Leagues & Cups Official Logos Showcase Inside Cover */}
         <div
-          className="relative z-10 mb-3 py-2 bg-[#050819]/60 backdrop-blur-md border-y border-white/10 overflow-hidden hero-logos-mask"
+          className="relative z-10 mx-3 sm:mx-5 mb-3 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl bg-[#050819]/50 backdrop-blur-md border border-white/10"
           aria-label={isAr ? 'شعارات الدوريات والكؤوس العالمية' : 'World leagues and cups logos'}
         >
-          <div className="hero-logos-track gap-2 sm:gap-2.5 px-2" dir="ltr">
-            {[...HERO_COVER_LEAGUES, ...HERO_COVER_LEAGUES].map((item, idx) => {
+          <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2" dir="ltr">
+            {HERO_COVER_LEAGUES.map((item) => {
               const meta = item.leagueId ? LEAGUE_META[item.leagueId] : undefined;
               const label =
                 lang === 'ar'
@@ -288,37 +288,34 @@ export function HeroSection({
                   : lang === 'fr'
                   ? meta?.nameFr || item.labelFr
                   : meta?.name || item.labelEn;
-              const isDuplicate = idx >= HERO_COVER_LEAGUES.length;
               return (
                 <button
-                  key={`${item.id}-${idx}`}
+                  key={item.id}
                   type="button"
-                  tabIndex={isDuplicate ? -1 : 0}
-                  aria-hidden={isDuplicate ? true : undefined}
                   title={label}
                   aria-label={label}
                   onClick={() => {
                     if (item.leagueId) onOpenLeagueSchedule?.(item.leagueId);
                   }}
-                  className="shrink-0 p-1 rounded-xl bg-white/10 hover:bg-white/25 border border-white/15 hover:border-indigo-300/60 transition-all duration-200 hover:scale-110 cursor-pointer shadow-[0_4px_12px_rgba(0,0,0,0.35)]"
+                  className="shrink-0 p-0.5 sm:p-1 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/25 border border-white/15 hover:border-indigo-300/60 transition-transform duration-150 hover:scale-110 cursor-pointer shadow-[0_3px_10px_rgba(0,0,0,0.35)]"
                 >
                   {item.logoUrl ? (
-                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0 overflow-hidden border bg-white/95 border-slate-200/80 shadow-sm">
+                    <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-md sm:rounded-lg flex items-center justify-center shrink-0 overflow-hidden border bg-white/95 border-slate-200/80 shadow-sm">
                       <img
                         src={item.logoUrl}
-                        alt={isDuplicate ? '' : label}
+                        alt={label}
                         referrerPolicy="no-referrer"
-                        loading={isDuplicate ? 'lazy' : 'eager'}
-                        className="w-5 h-5 object-contain"
+                        loading="eager"
+                        className="w-4.5 h-4.5 sm:w-5 sm:h-5 object-contain"
                       />
                     </div>
                   ) : (
                     <LeagueLogo
                       leagueId={item.leagueId}
-                      alt={isDuplicate ? '' : label}
+                      alt={label}
                       size="sm"
-                      eager={!isDuplicate}
-                      className="!w-7 !h-7 sm:!w-8 sm:!h-8 !rounded-lg shadow-sm"
+                      eager
+                      className="!w-6 !h-6 sm:!w-7 sm:!h-7 !rounded-md sm:!rounded-lg shadow-sm"
                     />
                   )}
                 </button>
