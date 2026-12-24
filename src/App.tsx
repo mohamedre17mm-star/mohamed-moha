@@ -16,6 +16,7 @@ import { MatchList } from './components/MatchList';
 import { MobileTabBar } from './components/MobileTabBar';
 import { NewsView } from './components/NewsView';
 import { PredictionsView } from './components/PredictionsView';
+import { SplashScreen } from './components/SplashScreen';
 import { StandingsView, type LeagueHubMode } from './components/StandingsView';
 import type { ActiveTab } from './components/TopBar';
 import { TopBar } from './components/TopBar';
@@ -725,6 +726,7 @@ export default function App() {
 
   return (
     <div id="top" className="broadcast-canvas relative min-h-screen flex flex-col pb-24 md:pb-6 overflow-x-clip">
+      <SplashScreen />
       {isDark && (
         <div
           aria-hidden="true"
