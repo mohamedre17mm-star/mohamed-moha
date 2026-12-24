@@ -71,7 +71,12 @@ function writeCache<T>(key: string, val: T): void {
 }
 
 export async function loadMatchesWithFallback(dateIso: string): Promise<MatchesResponse> {
-  const cacheKey = `algeria_sports_matches_v4_${dateIso}`;
+  const cacheKey = `algeria_sports_matches_v5_${dateIso}`;
+  try {
+    localStorage.removeItem(`algeria_sports_matches_v4_${dateIso}`);
+  } catch {
+    // ignore storage errors
+  }
 
   try {
     const data = await fetchJsonSafe<MatchesResponse>(

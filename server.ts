@@ -555,12 +555,12 @@ async function fetchAlgerianLigue1Matches(dateStr: string): Promise<MatchItem[]>
   try {
     const [nextData, pastData] = await Promise.all([
       fetchJsonWithTimeout<{ events?: SportsDbEvent[] }>(
-        'https://www.thesportsdb.com/api/v1/json/3/eventsnextleague.php?id=4422',
-        4000
+        'https://www.thesportsdb.com/api/v1/json/123/eventsnextleague.php?id=4753',
+        4500
       ),
       fetchJsonWithTimeout<{ events?: SportsDbEvent[] }>(
-        'https://www.thesportsdb.com/api/v1/json/3/eventspastleague.php?id=4422',
-        4000
+        'https://www.thesportsdb.com/api/v1/json/123/eventspastleague.php?id=4753',
+        4500
       ),
     ]);
 
@@ -614,9 +614,317 @@ async function fetchAlgerianLigue1Matches(dateStr: string): Promise<MatchItem[]>
       });
     }
   } catch {
-    // Fallback below when offline or date has no live Ligue 1 fixture in public feed
+    // LiveScore feed covers Algeria Ligue 1 when TheSportsDB is rate-limited
   }
   return [];
+}
+
+interface LiveScoreTeam {
+  ID?: string;
+  Nm?: string;
+  Img?: string;
+  Abr?: string;
+}
+
+interface LiveScoreEvent {
+  Eid?: string;
+  T1?: LiveScoreTeam[];
+  T2?: LiveScoreTeam[];
+  Tr1?: string;
+  Tr2?: string;
+  Eps?: string;
+  Esid?: number;
+  Esd?: number;
+  ErnInf?: string;
+}
+
+interface LiveScoreStage {
+  Sid?: string;
+  Snm?: string;
+  Cnm?: string;
+  Events?: LiveScoreEvent[];
+}
+
+const COUNTRY_AR_MAP: Record<string, string> = {
+  algeria: 'الجزائر',
+  morocco: 'المغرب',
+  tunisia: 'تونس',
+  egypt: 'مصر',
+  libya: 'ليبيا',
+  iraq: 'العراق',
+  jordan: 'الأردن',
+  bahrain: 'البحرين',
+  qatar: 'قطر',
+  'saudi arabia': 'السعودية',
+  'united arab emirates': 'الإمارات',
+  iran: 'إيران',
+  england: 'إنجلترا',
+  spain: 'إسبانيا',
+  italy: 'إيطاليا',
+  germany: 'ألمانيا',
+  france: 'فرنسا',
+  scotland: 'اسكتلندا',
+  wales: 'ويلز',
+  'northern ireland': 'أيرلندا الشمالية',
+  belgium: 'بلجيكا',
+  netherlands: 'هولندا',
+  portugal: 'البرتغال',
+  turkiye: 'تركيا',
+  turkey: 'تركيا',
+  ghana: 'غانا',
+  tanzania: 'تنزانيا',
+  cameroon: 'الكاميرون',
+  'burkina faso': 'بوركينا فاسو',
+  benin: 'بنين',
+  gabon: 'الغابون',
+  australia: 'أستراليا',
+  indonesia: 'إندونيسيا',
+  thailand: 'تايلاند',
+  vietnam: 'فيتنام',
+  albania: 'ألبانيا',
+  'costa rica': 'كوستاريكا',
+  jamaica: 'جامايكا',
+};
+
+function mapLiveScoreStageToLeague(
+  countryRaw: string,
+  stageRaw: string
+): {
+  leagueId: Exclude<LeagueId, 'all'>;
+  name: string;
+  nameAr: string;
+  nameFr: string;
+  country: string;
+  isAlgerian?: boolean;
+} {
+  const c = countryRaw.trim().toLowerCase();
+  const s = stageRaw.trim().toLowerCase();
+
+  if (c === 'algeria') {
+    if (s.includes('2')) {
+      return {
+        leagueId: 'dz.2',
+        name: LEAGUE_META['dz.2'].name,
+        nameAr: LEAGUE_META['dz.2'].nameAr,
+        nameFr: LEAGUE_META['dz.2'].nameFr,
+        country: 'Algeria',
+        isAlgerian: true,
+      };
+    }
+    return {
+      leagueId: 'dz.1',
+      name: LEAGUE_META['dz.1'].name,
+      nameAr: LEAGUE_META['dz.1'].nameAr,
+      nameFr: LEAGUE_META['dz.1'].nameFr,
+      country: 'Algeria',
+      isAlgerian: true,
+    };
+  }
+  if (c === 'tunisia' && (s.includes('ligue i') || s.includes('ligue 1'))) {
+    return { leagueId: 'tun.1', ...LEAGUE_META['tun.1'] };
+  }
+  if (c === 'morocco' && s.includes('botola')) {
+    return { leagueId: 'mar.1', ...LEAGUE_META['mar.1'] };
+  }
+  if (c === 'egypt' && s.includes('premier league')) {
+    return { leagueId: 'egy.1', ...LEAGUE_META['egy.1'] };
+  }
+  if (c === 'qatar' && s.includes('stars league')) {
+    return { leagueId: 'qat.1', ...LEAGUE_META['qat.1'] };
+  }
+  if (c === 'saudi arabia' && s.includes('pro league')) {
+    return { leagueId: 'sau.1', ...LEAGUE_META['sau.1'] };
+  }
+  if (c === 'england' && s === 'premier league') {
+    return { leagueId: 'eng.1', ...LEAGUE_META['eng.1'] };
+  }
+  if (c === 'spain' && (s === 'laliga' || s === 'la liga')) {
+    return { leagueId: 'esp.1', ...LEAGUE_META['esp.1'] };
+  }
+  if (c === 'italy' && s === 'serie a') {
+    return { leagueId: 'ita.1', ...LEAGUE_META['ita.1'] };
+  }
+  if (c === 'germany' && s === 'bundesliga') {
+    return { leagueId: 'ger.1', ...LEAGUE_META['ger.1'] };
+  }
+  if (c === 'france' && s === 'ligue 1') {
+    return { leagueId: 'fra.1', ...LEAGUE_META['fra.1'] };
+  }
+  if (c === 'belgium' && s.includes('pro league')) {
+    return { leagueId: 'bel.1', ...LEAGUE_META['bel.1'] };
+  }
+  if (c === 'portugal' && s.includes('primeira')) {
+    return { leagueId: 'por.1', ...LEAGUE_META['por.1'] };
+  }
+  if (c === 'netherlands' && s.includes('eredivisie')) {
+    return { leagueId: 'ned.1', ...LEAGUE_META['ned.1'] };
+  }
+  if ((c === 'turkiye' || c === 'turkey') && s.includes('super lig')) {
+    return { leagueId: 'tur.1', ...LEAGUE_META['tur.1'] };
+  }
+
+  const countryAr = COUNTRY_AR_MAP[c] || countryRaw;
+  const fullEn = countryRaw ? `${countryRaw} - ${stageRaw}` : stageRaw;
+  const fullAr = countryAr ? `${stageRaw} (${countryAr})` : stageRaw;
+  return {
+    leagueId: 'world.other',
+    name: fullEn,
+    nameAr: fullAr,
+    nameFr: fullEn,
+    country: countryRaw || 'World',
+  };
+}
+
+function normalizeTeamMatchKey(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b(fc|sc|ac|cf|cd|as|us|js|cr|mc|es|cs|afc|bfc|club|sporting|olympique|de|al|el)\b/g, ' ')
+    .replace(/[^a-z0-9]/g, '')
+    .trim();
+}
+
+function resolveLiveScoreBadge(img?: string): string | undefined {
+  if (!img || !img.startsWith('enet/')) return undefined;
+  return `https://lsm-static-prod.livescore.com/medium/${img}`;
+}
+
+async function fetchLiveScoreDayMatches(dateStr: string): Promise<MatchItem[]> {
+  try {
+    const compactDate = dateStr.replace(/-/g, '');
+    // Timezone offset 1 = Algeria local time (UTC+1)
+    const data = await fetchJsonWithTimeout<{ Stages?: LiveScoreStage[] }>(
+      `https://prod-public-api.livescore.com/v1/api/app/date/soccer/${compactDate}/1?MD=1`,
+      6000
+    );
+    const items: MatchItem[] = [];
+    for (const stage of data.Stages || []) {
+      const countryRaw = stage.Cnm || '';
+      const stageRaw = stage.Snm || 'Football';
+      // Skip non-requested noisy lower regional English amateur tiers (> tier 5) only if huge? Keep all top & Arab leagues!
+      const mapped = mapLiveScoreStageToLeague(countryRaw, stageRaw);
+      const isMinorNonArab =
+        mapped.leagueId === 'world.other' &&
+        /northern premier|southern league|isthmian/i.test(stageRaw);
+      if (isMinorNonArab) continue;
+
+      for (const ev of stage.Events || []) {
+        const eid = ev.Eid;
+        const home = ev.T1?.[0];
+        const away = ev.T2?.[0];
+        if (!eid || !home?.Nm || !away?.Nm) continue;
+
+        const esdStr = ev.Esd ? String(ev.Esd) : '';
+        const hh = esdStr.length >= 12 ? esdStr.slice(8, 10) : '18';
+        const mm = esdStr.length >= 12 ? esdStr.slice(10, 12) : '00';
+        const yy = esdStr.length >= 8 ? esdStr.slice(0, 4) : dateStr.slice(0, 4);
+        const mo = esdStr.length >= 8 ? esdStr.slice(4, 6) : dateStr.slice(5, 7);
+        const dd = esdStr.length >= 8 ? esdStr.slice(6, 8) : dateStr.slice(8, 10);
+        const kickoffTime = `${hh}:${mm}`;
+        const kickoffIso = `${yy}-${mo}-${dd}T${hh}:${mm}:00+01:00`;
+
+        const eps = (ev.Eps || 'NS').trim();
+        const epsUpper = eps.toUpperCase();
+        let status: MatchStatus = 'scheduled';
+        if (
+          epsUpper === 'FT' ||
+          epsUpper === 'AET' ||
+          epsUpper === 'AP' ||
+          epsUpper === 'PEN' ||
+          epsUpper === 'AWARD' ||
+          epsUpper === 'WO'
+        ) {
+          status = 'finished';
+        } else if (
+          epsUpper.includes('POST') ||
+          epsUpper.includes('CANC') ||
+          epsUpper.includes('ABAND') ||
+          epsUpper.includes('SUSP') ||
+          epsUpper === 'PPD'
+        ) {
+          status = 'postponed';
+        } else if (
+          epsUpper === 'HT' ||
+          epsUpper === 'LIVE' ||
+          epsUpper.includes("'") ||
+          ev.Esid === 2 ||
+          ev.Esid === 3 ||
+          ev.Esid === 4
+        ) {
+          status = 'live';
+        }
+
+        const parsedH = ev.Tr1 !== undefined && ev.Tr1 !== '' ? Number.parseInt(ev.Tr1, 10) : null;
+        const parsedA = ev.Tr2 !== undefined && ev.Tr2 !== '' ? Number.parseInt(ev.Tr2, 10) : null;
+        const homeScore =
+          status === 'scheduled' || status === 'postponed' || parsedH === null || Number.isNaN(parsedH)
+            ? null
+            : parsedH;
+        const awayScore =
+          status === 'scheduled' || status === 'postponed' || parsedA === null || Number.isNaN(parsedA)
+            ? null
+            : parsedA;
+
+        const isAlgeriaNT =
+          home.Nm.toLowerCase() === 'algeria' || away.Nm.toLowerCase() === 'algeria';
+        const effectiveLeagueId = isAlgeriaNT ? 'algeria.nt' : mapped.leagueId;
+
+        items.push({
+          id: `${effectiveLeagueId}:ls-${eid}`,
+          leagueId: effectiveLeagueId,
+          leagueName: isAlgeriaNT ? LEAGUE_META['algeria.nt'].name : mapped.name,
+          leagueNameAr: isAlgeriaNT ? LEAGUE_META['algeria.nt'].nameAr : mapped.nameAr,
+          leagueNameFr: isAlgeriaNT ? LEAGUE_META['algeria.nt'].nameFr : mapped.nameFr,
+          country: mapped.country,
+          status,
+          minuteDisplay:
+            status === 'live'
+              ? eps
+              : status === 'finished'
+              ? 'FT'
+              : status === 'postponed'
+              ? 'PPD'
+              : kickoffTime,
+          kickoffIso,
+          kickoffTime,
+          venue: mapped.country === 'Algeria' ? 'الجزائر · Ligue 1 Mobilis' : stageRaw,
+          round: ev.ErnInf ? `J${ev.ErnInf}` : stageRaw,
+          home: {
+            id: home.ID || `ls-${eid}-h`,
+            name: home.Nm,
+            nameAr: toArabicTeam(home.Nm),
+            shortName: home.Abr || home.Nm.slice(0, 3).toUpperCase(),
+            logo: resolveLiveScoreBadge(home.Img),
+            score: homeScore,
+            winner:
+              homeScore !== null && awayScore !== null ? homeScore > awayScore : undefined,
+          },
+          away: {
+            id: away.ID || `ls-${eid}-a`,
+            name: away.Nm,
+            nameAr: toArabicTeam(away.Nm),
+            shortName: away.Abr || away.Nm.slice(0, 3).toUpperCase(),
+            logo: resolveLiveScoreBadge(away.Img),
+            score: awayScore,
+            winner:
+              homeScore !== null && awayScore !== null ? awayScore > homeScore : undefined,
+          },
+          events: [],
+          stats: [],
+          ...(isAlgeriaNT
+            ? { algerianSpotlight: 'محاربو الصحراء · Les Fennecs' }
+            : mapped.isAlgerian
+            ? { algerianSpotlight: 'البطولة الجزائرية · Ligue 1 Mobilis' }
+            : {}),
+          source: 'live',
+        });
+      }
+    }
+    return items;
+  } catch {
+    return [];
+  }
 }
 
 function getTodayIso(): string {
@@ -998,14 +1306,16 @@ async function createApp() {
     }
 
     const compactDate = dateParam.replace(/-/g, '');
-    const [espnResults, allWorldRaw] = await Promise.all([
+    const [espnResults, allWorldRaw, liveScoreMatches, dzTsdbMatches] = await Promise.all([
       Promise.all(
         ESPN_LEAGUE_IDS.map((l) => fetchEspnLeagueMatches(l, dateParam).catch(() => []))
       ),
       fetchJsonWithTimeout<{ events?: EspnEvent[] }>(
-        `https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=${compactDate}&limit=200`,
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=${compactDate}&limit=400`,
         5500
       ).catch(() => ({ events: [] as EspnEvent[] })),
+      fetchLiveScoreDayMatches(dateParam).catch(() => [] as MatchItem[]),
+      fetchAlgerianLigue1Matches(dateParam).catch(() => [] as MatchItem[]),
     ]);
 
     const seenEventIds = new Set<string>();
@@ -1129,6 +1439,20 @@ async function createApp() {
     }
 
     const allMatches = [...espnFlat, ...extraWorldMatches];
+    const seenPairs = new Set<string>(
+      allMatches.map(
+        (m) => `${normalizeTeamMatchKey(m.home.name)}|${normalizeTeamMatchKey(m.away.name)}`
+      )
+    );
+
+    // Append LiveScore daily fixtures (Algerian Ligue 1, Maghreb, Arab & extra world leagues) without duplicating ESPN matches
+    for (const m of [...liveScoreMatches, ...dzTsdbMatches]) {
+      const pairKey = `${normalizeTeamMatchKey(m.home.name)}|${normalizeTeamMatchKey(m.away.name)}`;
+      const reverseKey = `${normalizeTeamMatchKey(m.away.name)}|${normalizeTeamMatchKey(m.home.name)}`;
+      if (seenPairs.has(pairKey) || seenPairs.has(reverseKey)) continue;
+      seenPairs.add(pairKey);
+      allMatches.push(m);
+    }
 
     allMatches.sort(compareMatchesByStrengthAndLive);
 
@@ -1286,7 +1610,9 @@ async function createApp() {
 
     // Fetch full season via TheSportsDB (free key 123) for North African leagues when ESPN has no data
     const tsdbLeagueIds: Partial<Record<Exclude<LeagueId, 'all'>, string>> = {
-      'dz.1': '4422',
+      'dz.1': '4753',
+      'dz.2': '5987',
+      'tun.1': '4828',
       'mar.1': '4815',
       'egy.1': '4619',
     };
@@ -1760,7 +2086,7 @@ async function createApp() {
           intAwayScore: string | null;
           strVenue?: string;
         }>;
-      }>(`https://www.thesportsdb.com/api/v1/json/3/searchevents.php?e=${encodeURIComponent(query)}`, 3500);
+      }>(`https://www.thesportsdb.com/api/v1/json/123/searchevents.php?e=${encodeURIComponent(query)}`, 3500);
 
       const finished = (tsdb.event || [])
         .filter((e) => e.intHomeScore !== null && e.intAwayScore !== null)

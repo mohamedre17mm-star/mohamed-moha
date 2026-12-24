@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Bell,
   BellOff,
+  Calendar,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -214,6 +215,7 @@ export function MatchList({
   );
   const activeDateOpt = dateOptions[currentDateIndex] || dateOptions[0];
   const todayOpt = dateOptions[1] || dateOptions[0];
+  const isTodaySelected = todayOpt && selectedDate === todayOpt.iso;
   const canGoPrev = currentDateIndex > 0;
   const canGoNext = currentDateIndex < dateOptions.length - 1;
 
@@ -223,6 +225,24 @@ export function MatchList({
   const goNextDay = () => {
     if (canGoNext) onSelectDate(dateOptions[currentDateIndex + 1].iso);
   };
+
+  // Compute preview day when user swipes horizontally
+  const swipePreviewDir: 'next' | 'prev' | null =
+    Math.abs(dragOffset) > 14
+      ? isAr
+        ? dragOffset > 0
+          ? 'next'
+          : 'prev'
+        : dragOffset < 0
+        ? 'next'
+        : 'prev'
+      : null;
+  const swipePreviewOpt =
+    swipePreviewDir === 'next' && canGoNext
+      ? dateOptions[currentDateIndex + 1]
+      : swipePreviewDir === 'prev' && canGoPrev
+      ? dateOptions[currentDateIndex - 1]
+      : null;
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1) return;
@@ -242,8 +262,8 @@ export function MatchList({
     if (!start || start.ignored || e.touches.length !== 1) return;
     const dx = e.touches[0].clientX - start.x;
     const dy = e.touches[0].clientY - start.y;
-    if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.35) {
-      setDragOffset(Math.max(-56, Math.min(56, dx * 0.45)));
+    if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+      setDragOffset(Math.max(-64, Math.min(64, dx * 0.48)));
     }
   };
 
@@ -254,7 +274,7 @@ export function MatchList({
     if (!start || start.ignored || e.changedTouches.length !== 1) return;
     const dx = e.changedTouches[0].clientX - start.x;
     const dy = e.changedTouches[0].clientY - start.y;
-    if (Math.abs(dx) < 55 || Math.abs(dx) <= Math.abs(dy) * 1.35) return;
+    if (Math.abs(dx) < 46 || Math.abs(dx) <= Math.abs(dy) * 1.25) return;
 
     if (isAr) {
       // RTL: swipe right -> next day (غداً / بعد غد), swipe left -> previous day
@@ -403,37 +423,50 @@ export function MatchList({
         >
           {/* Minimal Compact Day Bar + Scope + Search */}
           <div className="rounded-2xl bg-white dark:bg-[#0B1024]/92 dark:backdrop-blur-md border border-slate-200/85 dark:border-indigo-300/15 p-3 sm:p-3.5 space-y-2.5 shadow-xs">
-            {/* Single-Row Day Switcher (replaces crowded 16-day strip) */}
+            {/* Active Day Header (Swipe left/right anywhere on screen to switch days) */}
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={goPrevDay}
                 disabled={!canGoPrev}
                 aria-label={isAr ? 'اليوم السابق' : 'Previous day'}
-                className="min-h-[40px] min-w-[40px] rounded-xl bg-[#F2F4FB] dark:bg-[#070A1A] border border-transparent dark:border-indigo-300/12 text-[#0A1026] dark:text-white disabled:opacity-30 inline-flex items-center justify-center cursor-pointer shrink-0 transition-opacity"
+                className="hidden sm:inline-flex min-h-[38px] min-w-[38px] rounded-xl bg-[#F2F4FB] dark:bg-[#070A1A] border border-transparent dark:border-indigo-300/12 text-[#0A1026] dark:text-white disabled:opacity-30 items-center justify-center cursor-pointer shrink-0 transition-opacity"
               >
                 {isAr ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
               </button>
 
-              <button
-                type="button"
-                onClick={() => todayOpt && onSelectDate(todayOpt.iso)}
-                className="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl hover:bg-[#F2F4FB] dark:hover:bg-[#141B3B] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <span className="font-display text-sm font-extrabold text-[#0A1026] dark:text-white truncate">
-                  {activeDateOpt?.specialLabel || activeDateOpt?.dayShort}
-                </span>
-                <span className="font-mono text-xs font-semibold tabular-nums text-[#4F46E5] dark:text-[#93A4FF]">
-                  {activeDateOpt?.dayNum}
-                </span>
-              </button>
+              <div className="flex-1 min-w-0 flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => todayOpt && onSelectDate(todayOpt.iso)}
+                  className="min-w-0 min-h-[38px] px-3 rounded-xl hover:bg-[#F2F4FB] dark:hover:bg-[#141B3B] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-[#4F46E5] dark:text-[#93A4FF] shrink-0" />
+                  <span className="font-display text-sm font-extrabold text-[#0A1026] dark:text-white truncate">
+                    {activeDateOpt?.specialLabel || activeDateOpt?.dayShort}
+                  </span>
+                  <span className="font-mono text-xs font-semibold tabular-nums text-[#4F46E5] dark:text-[#93A4FF]">
+                    {activeDateOpt?.dayNum}
+                  </span>
+                </button>
+
+                {!isTodaySelected && todayOpt && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectDate(todayOpt.iso)}
+                    className="min-h-[28px] px-2.5 rounded-lg bg-[#EEF2FF] dark:bg-indigo-500/20 text-[#4F46E5] dark:text-[#A5B4FC] text-[10.5px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer hover:bg-indigo-100 dark:hover:bg-indigo-500/30 transition-colors"
+                  >
+                    {t.filters.today}
+                  </button>
+                )}
+              </div>
 
               <button
                 type="button"
                 onClick={goNextDay}
                 disabled={!canGoNext}
                 aria-label={isAr ? 'اليوم التالي' : 'Next day'}
-                className="min-h-[40px] min-w-[40px] rounded-xl bg-[#F2F4FB] dark:bg-[#070A1A] border border-transparent dark:border-indigo-300/12 text-[#0A1026] dark:text-white disabled:opacity-30 inline-flex items-center justify-center cursor-pointer shrink-0 transition-opacity"
+                className="hidden sm:inline-flex min-h-[38px] min-w-[38px] rounded-xl bg-[#F2F4FB] dark:bg-[#070A1A] border border-transparent dark:border-indigo-300/12 text-[#0A1026] dark:text-white disabled:opacity-30 items-center justify-center cursor-pointer shrink-0 transition-opacity"
               >
                 {isAr ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
               </button>
@@ -657,9 +690,28 @@ export function MatchList({
             </div>
           )}
 
+          {/* Swipe Target Day Indicator */}
+          {swipePreviewOpt && (
+            <div className="sticky top-20 z-30 flex justify-center pointer-events-none">
+              <div className="px-4 py-1.5 rounded-full bg-[#4F46E5] text-white text-xs font-extrabold shadow-lg shadow-indigo-600/35 inline-flex items-center gap-2">
+                <Calendar className="w-3.5 h-3.5" />
+                <span>{swipePreviewOpt.specialLabel || swipePreviewOpt.dayShort}</span>
+                <span className="font-mono tabular-nums opacity-90">{swipePreviewOpt.dayNum}</span>
+              </div>
+            </div>
+          )}
+
           {/* Fixtures Groups (Collapsible & Super Organized!) */}
           {loading && matches.length === 0 ? (
-            <div className="space-y-3" aria-busy="true">
+            <div
+              className="space-y-3 transition-transform duration-150 ease-out"
+              aria-busy="true"
+              style={
+                dragOffset !== 0
+                  ? { transform: `translateX(${dragOffset}px)`, opacity: 0.9 }
+                  : undefined
+              }
+            >
               {[1, 2, 3, 4].map((n) => (
                 <div
                   key={n}
@@ -668,7 +720,14 @@ export function MatchList({
               ))}
             </div>
           ) : error && matches.length === 0 ? (
-            <div className="rounded-2xl bg-white dark:bg-[#0B1024]/92 border border-slate-200/80 dark:border-indigo-300/15 p-10 text-center space-y-3">
+            <div
+              className="rounded-2xl bg-white dark:bg-[#0B1024]/92 border border-slate-200/80 dark:border-indigo-300/15 p-10 text-center space-y-3 transition-transform duration-150 ease-out"
+              style={
+                dragOffset !== 0
+                  ? { transform: `translateX(${dragOffset}px)`, opacity: 0.9 }
+                  : undefined
+              }
+            >
               <p className="text-base font-bold text-[#0A1026] dark:text-white">
                 {t.states.errorLoad}
               </p>
@@ -682,7 +741,14 @@ export function MatchList({
               </button>
             </div>
           ) : groups.length === 0 ? (
-            <div className="rounded-2xl bg-white dark:bg-[#0B1024]/92 border border-slate-200/80 dark:border-indigo-300/15 p-10 text-center space-y-3">
+            <div
+              className="rounded-2xl bg-white dark:bg-[#0B1024]/92 border border-slate-200/80 dark:border-indigo-300/15 p-10 text-center space-y-3 transition-transform duration-150 ease-out"
+              style={
+                dragOffset !== 0
+                  ? { transform: `translateX(${dragOffset}px)`, opacity: 0.9 }
+                  : undefined
+              }
+            >
               <p className="text-base font-bold text-[#0A1628] dark:text-white">
                 {t.states.noMatchesTitle}
               </p>

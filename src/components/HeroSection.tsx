@@ -147,7 +147,7 @@ export function HeroSection({
 
   const activeDate =
     dateOptions.find((d) => d.iso === selectedDate) || dateOptions[1] || dateOptions[0];
-  const quickDates = dateOptions.slice(0, 4); // Yesterday, Today, Tomorrow, In 2 days
+  const quickDates = dateOptions; // Yesterday, Today, +14 upcoming days
 
   const dayLabel = activeDate?.specialLabel || activeDate?.dayShort || '';
 
@@ -349,7 +349,7 @@ export function HeroSection({
 
             {dateMenuOpen && (
               <div
-                className="absolute end-0 top-full mt-1.5 min-w-[164px] rounded-2xl bg-[#0B1024]/98 backdrop-blur-xl border border-indigo-300/25 shadow-2xl p-1.5 space-y-0.5 z-50"
+                className="absolute end-0 top-full mt-1.5 min-w-[178px] max-h-72 overflow-y-auto rounded-2xl bg-[#0B1024]/98 backdrop-blur-xl border border-indigo-300/25 shadow-2xl p-1.5 space-y-0.5 z-50"
                 role="menu"
               >
                 {quickDates.map((d) => {
