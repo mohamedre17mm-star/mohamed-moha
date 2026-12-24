@@ -500,9 +500,10 @@ export async function loadScorersWithFallback(
 export async function loadNewsWithFallback(
   lang: 'ar' | 'fr' | 'en' = 'ar'
 ): Promise<NewsResponse> {
-  const cacheKey = `algeria_sports_news_v3_${lang}`;
+  const cacheKey = `algeria_sports_news_v4_${lang}`;
   try {
     localStorage.removeItem(`algeria_sports_news_${lang}`);
+    localStorage.removeItem(`algeria_sports_news_v3_${lang}`);
   } catch {
     // ignore storage errors
   }
@@ -510,7 +511,7 @@ export async function loadNewsWithFallback(
   try {
     const data = await fetchJsonSafe<NewsResponse>(
       `/api/news?lang=${encodeURIComponent(lang)}`,
-      6000
+      12000
     );
     if (data && Array.isArray(data.articles) && data.articles.length > 0) {
       writeCache(cacheKey, data);
@@ -632,13 +633,18 @@ export async function loadLeagueNewsWithFallback(
   leagueId: Exclude<LeagueId, 'all'>,
   lang: 'ar' | 'fr' | 'en' = 'ar'
 ): Promise<LeagueNewsResponse> {
-  const cacheKey = `algeria_sports_league_news_${leagueId}_${lang}`;
+  const cacheKey = `algeria_sports_league_news_v2_${leagueId}_${lang}`;
+  try {
+    localStorage.removeItem(`algeria_sports_league_news_${leagueId}_${lang}`);
+  } catch {
+    // ignore storage errors
+  }
   const meta = LEAGUE_META[leagueId];
 
   try {
     const data = await fetchJsonSafe<LeagueNewsResponse>(
       `/api/league-news/${encodeURIComponent(leagueId)}?lang=${encodeURIComponent(lang)}`,
-      6000
+      12000
     );
     if (data && Array.isArray(data.articles) && data.articles.length > 0) {
       writeCache(cacheKey, data);
@@ -842,36 +848,80 @@ export async function loadLiveStreamsWithFallback(opts?: {
   return [];
 }
 
+async function translateTextDirect(
+  text: string,
+  targetLang: 'ar' | 'fr' | 'en'
+): Promise<string> {
+  const clean = text.trim();
+  if (!clean) return '';
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
+      targetLang
+    )}&dt=t&q=${encodeURIComponent(clean.slice(0, 2000))}`;
+    const res = await fetch(url);
+    if (!res.ok) return '';
+    const data = (await res.json()) as unknown;
+    if (!Array.isArray(data) || !Array.isArray(data[0])) return '';
+    return (data[0] as unknown[])
+      .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+      .join('')
+      .trim();
+  } catch {
+    return '';
+  }
+}
+
 export async function translateNewsArticle(payload: {
   title: string;
   summary: string;
   body: string;
   targetLang: 'ar' | 'fr' | 'en';
 }): Promise<{ title: string; summary: string; body: string; targetLang: 'ar' | 'fr' | 'en' }> {
-  const res = await fetch('/api/news/translate', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    title?: string;
-    summary?: string;
-    body?: string;
-    targetLang?: 'ar' | 'fr' | 'en';
-    error?: string;
-    code?: string;
-  };
+  try {
+    const res = await fetch('/api/news/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      title?: string;
+      summary?: string;
+      body?: string;
+      targetLang?: 'ar' | 'fr' | 'en';
+      error?: string;
+      code?: string;
+    };
 
-  if (!res.ok || !data.title) {
-    const err = new Error(data.error || `HTTP ${res.status}`);
-    (err as Error & { code?: string }).code = data.code;
-    throw err;
+    if (res.ok && data.title) {
+      return {
+        title: data.title,
+        summary: data.summary || data.title,
+        body: data.body || data.summary || data.title,
+        targetLang: payload.targetLang,
+      };
+    }
+  } catch {
+    // Fall back to direct translation below (e.g. static hosting / offline API)
+  }
+
+  const [trTitle, trSummary, trBody] = await Promise.all([
+    translateTextDirect(payload.title, payload.targetLang),
+    payload.summary && payload.summary !== payload.title
+      ? translateTextDirect(payload.summary, payload.targetLang)
+      : Promise.resolve(''),
+    payload.body && payload.body !== payload.summary && payload.body !== payload.title
+      ? translateTextDirect(payload.body, payload.targetLang)
+      : Promise.resolve(''),
+  ]);
+
+  if (!trTitle) {
+    throw new Error('Unable to translate article right now');
   }
 
   return {
-    title: data.title,
-    summary: data.summary || data.title,
-    body: data.body || data.summary || data.title,
+    title: trTitle,
+    summary: trSummary || trTitle,
+    body: trBody || trSummary || trTitle,
     targetLang: payload.targetLang,
   };
 }

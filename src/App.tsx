@@ -837,6 +837,7 @@ export default function App() {
               onToggleTheme={() => setIsDark((d) => !d)}
               onOpenProfile={() => setShowProfileModal(true)}
               onFocusSearch={focusSearch}
+              onOpenLeagueSchedule={(leagueId) => setScheduleLeagueId(leagueId)}
             />
             <HomeShowcase
               lang={lang}

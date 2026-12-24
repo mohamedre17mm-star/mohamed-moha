@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Newspaper, RefreshCw, Scale, Trophy, X } from 'lucide-react';
 import type { AppLang } from '../i18n/translations';
 import { TRANSLATIONS } from '../i18n/translations';
@@ -6,6 +6,7 @@ import {
   loadLeagueNewsWithFallback,
   loadScorersWithFallback,
   loadStandingsWithFallback,
+  translateNewsArticle,
   type LeagueNewsResponse,
 } from '../services/sportsClientApi';
 import type {
@@ -178,6 +179,75 @@ export function StandingsView({
       cancelled = true;
     };
   }, [leagueId, viewMode, lang, refreshTick]);
+
+  const translatedLeagueNewsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (viewMode !== 'news' || lang !== 'ar' || !newsData?.articles?.length) return;
+    const pending = newsData.articles.filter((a) => {
+      const hasAr = Boolean(a.titleAr && /[\u0600-\u06FF]/.test(a.titleAr));
+      return !hasAr && !translatedLeagueNewsRef.current.has(a.id) && Boolean(a.title);
+    });
+    if (pending.length === 0) return;
+    pending.forEach((a) => translatedLeagueNewsRef.current.add(a.id));
+
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < pending.length && !cancelled; i += 2) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 180));
+        if (cancelled) break;
+        const slice = pending.slice(i, i + 2);
+        const results = await Promise.all(
+          slice.map(async (article) => {
+            try {
+              const tr = await translateNewsArticle({
+                title: article.titleFr || article.title,
+                summary: article.summaryFr || article.summary || article.title,
+                body: article.bodyFr || article.body || article.summary || article.title,
+                targetLang: 'ar',
+              });
+              return { id: article.id, tr };
+            } catch {
+              return null;
+            }
+          })
+        );
+        if (cancelled) break;
+        const map = new Map(
+          results
+            .filter((r): r is NonNullable<typeof r> => r !== null)
+            .map((r) => [r.id, r.tr])
+        );
+        if (map.size > 0) {
+          setNewsData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  articles: prev.articles.map((a) => {
+                    const tr = map.get(a.id);
+                    if (!tr) return a;
+                    return {
+                      ...a,
+                      titleAr: tr.title,
+                      summaryAr: tr.summary,
+                      bodyAr: tr.body,
+                    };
+                  }),
+                }
+              : prev
+          );
+          setActiveArticle((prev) => {
+            if (!prev) return prev;
+            const tr = map.get(prev.id);
+            if (!tr) return prev;
+            return { ...prev, titleAr: tr.title, summaryAr: tr.summary, bodyAr: tr.body };
+          });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [viewMode, lang, newsData?.leagueId, newsData?.fetchedAt]);
 
   const selectedLeagueObj =
     STANDINGS_LEAGUES.find((l) => l.id === leagueId) || STANDINGS_LEAGUES[0];

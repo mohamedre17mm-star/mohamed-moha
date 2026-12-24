@@ -1,8 +1,52 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bell, Calendar, ChevronDown, Moon, Search, Settings, Sun } from 'lucide-react';
 import sportLiveHeroArena from '../assets/images/sport_live_hero_arena_1797985894253.jpg';
+import { LEAGUE_META } from '../data/sportsFallbackData';
 import type { AppLang } from '../i18n/translations';
+import type { LeagueId } from '../types/sports';
+import { LeagueLogo } from './LeagueLogo';
 import { PWAInstallButton } from './PWAInstallButton';
+
+const HERO_COVER_LEAGUES: Array<Exclude<LeagueId, 'all'>> = [
+  'fifa.world',
+  'fifa.cwc',
+  'uefa.champions',
+  'uefa.europa',
+  'uefa.europa.conf',
+  'uefa.super_cup',
+  'uefa.nations',
+  'eng.1',
+  'esp.1',
+  'ita.1',
+  'ger.1',
+  'fra.1',
+  'eng.fa',
+  'eng.league_cup',
+  'esp.copa_del_rey',
+  'esp.super_cup',
+  'ita.coppa_italia',
+  'ger.dfb_pokal',
+  'fra.coupe_de_france',
+  'sau.1',
+  'caf.champions',
+  'caf.nations',
+  'afc.champions',
+  'conmebol.libertadores',
+  'concacaf.champions',
+  'por.1',
+  'ned.1',
+  'tur.1',
+  'bel.1',
+  'bra.1',
+  'arg.1',
+  'usa.1',
+  'dz.1',
+  'egy.1',
+  'mar.1',
+  'tun.1',
+  'qat.1',
+  'fifa.friendly',
+];
 
 export interface HeroDateOption {
   iso: string;
@@ -22,6 +66,7 @@ interface HeroSectionProps {
   onToggleTheme: () => void;
   onOpenProfile?: () => void;
   onFocusSearch?: () => void;
+  onOpenLeagueSchedule?: (leagueId: Exclude<LeagueId, 'all'>) => void;
 }
 
 function CrownBallMark() {
@@ -78,6 +123,7 @@ export function HeroSection({
   onToggleTheme,
   onOpenProfile,
   onFocusSearch,
+  onOpenLeagueSchedule,
 }: HeroSectionProps) {
   const isAr = lang === 'ar';
   const [dateMenuOpen, setDateMenuOpen] = useState(false);
@@ -220,6 +266,45 @@ export function HeroSection({
                   : 'Football · Passion · Live'}
               </p>
             </div>
+          </div>
+        </div>
+
+        {/* World Leagues & Cups Official Logos Strip Inside Cover */}
+        <div
+          className="relative z-10 mb-3 py-2 bg-[#050819]/60 backdrop-blur-md border-y border-white/10 overflow-hidden hero-logos-mask"
+          aria-label={isAr ? 'شعارات الدوريات والكؤوس العالمية' : 'World leagues and cups logos'}
+        >
+          <div className="hero-logos-track gap-2 sm:gap-2.5 px-2" dir="ltr">
+            {[...HERO_COVER_LEAGUES, ...HERO_COVER_LEAGUES].map((leagueId, idx) => {
+              const meta = LEAGUE_META[leagueId];
+              const label =
+                lang === 'ar'
+                  ? meta?.nameAr || leagueId
+                  : lang === 'fr'
+                  ? meta?.nameFr || leagueId
+                  : meta?.name || leagueId;
+              const isDuplicate = idx >= HERO_COVER_LEAGUES.length;
+              return (
+                <button
+                  key={`${leagueId}-${idx}`}
+                  type="button"
+                  tabIndex={isDuplicate ? -1 : 0}
+                  aria-hidden={isDuplicate ? true : undefined}
+                  title={label}
+                  aria-label={label}
+                  onClick={() => onOpenLeagueSchedule?.(leagueId)}
+                  className="shrink-0 p-1 rounded-xl bg-white/10 hover:bg-white/25 border border-white/15 hover:border-indigo-300/60 transition-all duration-200 hover:scale-110 cursor-pointer shadow-[0_4px_12px_rgba(0,0,0,0.35)]"
+                >
+                  <LeagueLogo
+                    leagueId={leagueId}
+                    alt={isDuplicate ? '' : label}
+                    size="sm"
+                    eager={!isDuplicate}
+                    className="!w-7 !h-7 sm:!w-8 sm:!h-8 !rounded-lg shadow-sm"
+                  />
+                </button>
+              );
+            })}
           </div>
         </div>
 

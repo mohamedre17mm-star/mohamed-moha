@@ -104,6 +104,44 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+@keyframes hero-logos-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.hero-logos-mask {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 7%,
+    #000 93%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 7%,
+    #000 93%,
+    transparent 100%
+  );
+}
+
+.hero-logos-track {
+  display: flex;
+  width: max-content;
+  animation: hero-logos-marquee 58s linear infinite;
+  will-change: transform;
+}
+
+.hero-logos-mask:hover .hero-logos-track,
+.hero-logos-mask:focus-within .hero-logos-track {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {
     animation-duration: 0.01ms !important;

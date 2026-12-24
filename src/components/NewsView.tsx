@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   limit,
@@ -66,14 +66,23 @@ function readTranslationCache(): Record<string, TranslatedFields> {
 
 function writeTranslationCache(cache: Record<string, TranslatedFields>): void {
   try {
-    localStorage.setItem(TRANSLATION_CACHE_KEY, JSON.stringify(cache));
+    const keys = Object.keys(cache);
+    const trimmed =
+      keys.length > 120
+        ? Object.fromEntries(keys.slice(-120).map((k) => [k, cache[k]]))
+        : cache;
+    localStorage.setItem(TRANSLATION_CACHE_KEY, JSON.stringify(trimmed));
   } catch {
     // ignore storage quota errors
   }
 }
 
+function hasArabicScript(text?: string): boolean {
+  return Boolean(text && /[\u0600-\u06FF]/.test(text));
+}
+
 function hasNativeLang(article: NewsArticle, target: AppLang): boolean {
-  if (target === 'ar') return Boolean(article.titleAr);
+  if (target === 'ar') return hasArabicScript(article.titleAr);
   if (target === 'fr') return Boolean(article.titleFr);
   return article.originalLang !== 'ar' && Boolean(article.title);
 }
@@ -84,13 +93,13 @@ function resolveArticleFields(
   translations: Record<string, TranslatedFields>
 ): TranslatedFields {
   const cached = translations[`${article.id}:${target}`];
-  if (cached) return cached;
+  if (cached && (target !== 'ar' || hasArabicScript(cached.title))) return cached;
 
-  if (target === 'ar' && article.titleAr) {
+  if (target === 'ar' && hasArabicScript(article.titleAr)) {
     return {
-      title: article.titleAr,
-      summary: article.summaryAr || article.titleAr,
-      body: article.bodyAr || article.summaryAr || article.titleAr,
+      title: article.titleAr!,
+      summary: article.summaryAr || article.titleAr!,
+      body: article.bodyAr || article.summaryAr || article.titleAr!,
     };
   }
   if (target === 'fr' && article.titleFr) {
@@ -203,6 +212,11 @@ export function NewsView({ lang }: NewsViewProps) {
   const [translatingKey, setTranslatingKey] = useState<string | null>(null);
   const [translateError, setTranslateError] = useState<string | null>(null);
   const [viewTab, setViewTab] = useState<'news' | 'highlights'>('news');
+  const autoTranslatedRef = useRef<Set<string>>(new Set());
+  const translationsRef = useRef<Record<string, TranslatedFields>>(translations);
+  useEffect(() => {
+    translationsRef.current = translations;
+  }, [translations]);
 
   // Real-time subscription to admin exclusive posts
   useEffect(() => {
@@ -392,6 +406,79 @@ export function NewsView({ lang }: NewsViewProps) {
     if (category === 'all') return combinedArticles;
     return combinedArticles.filter((a) => a.category === category);
   }, [combinedArticles, category]);
+
+  // Automatically translate remaining foreign news articles to Arabic when in Arabic mode
+  useEffect(() => {
+    if (lang !== 'ar' || viewTab !== 'news' || combinedArticles.length === 0) return;
+
+    const pending = combinedArticles
+      .filter((a) => {
+        if (a.id.startsWith('excl_')) return false;
+        const key = `${a.id}:ar`;
+        if (
+          hasNativeLang(a, 'ar') ||
+          hasArabicScript(translationsRef.current[key]?.title) ||
+          autoTranslatedRef.current.has(key)
+        ) {
+          return false;
+        }
+        return Boolean(a.titleFr || a.title);
+      })
+      .slice(0, 40);
+
+    if (pending.length === 0) return;
+
+    pending.forEach((a) => autoTranslatedRef.current.add(`${a.id}:ar`));
+
+    let cancelled = false;
+    (async () => {
+      const batchSize = 2;
+      for (let i = 0; i < pending.length && !cancelled; i += batchSize) {
+        if (i > 0) {
+          await new Promise((r) => setTimeout(r, 180));
+        }
+        if (cancelled) break;
+        const chunk = pending.slice(i, i + batchSize);
+        const results = await Promise.all(
+          chunk.map(async (article) => {
+            const sourceTitle = article.titleFr || article.title;
+            const sourceSummary = article.summaryFr || article.summary || sourceTitle;
+            const sourceBody = article.bodyFr || article.body || sourceSummary;
+            try {
+              const tr = await translateNewsArticle({
+                title: sourceTitle,
+                summary: sourceSummary,
+                body: sourceBody,
+                targetLang: 'ar',
+              });
+              return {
+                key: `${article.id}:ar`,
+                fields: { title: tr.title, summary: tr.summary, body: tr.body },
+              };
+            } catch {
+              return null;
+            }
+          })
+        );
+        if (cancelled) break;
+        const valid = results.filter((r): r is { key: string; fields: TranslatedFields } => r !== null);
+        if (valid.length > 0) {
+          setTranslations((prev) => {
+            const next = { ...prev };
+            for (const item of valid) {
+              next[item.key] = item.fields;
+            }
+            writeTranslationCache(next);
+            return next;
+          });
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [lang, viewTab, combinedArticles]);
 
   const leadArticle = filtered[0] || null;
   const secondaryArticles = filtered.slice(1);
@@ -807,7 +894,10 @@ export function NewsView({ lang }: NewsViewProps) {
               <div dir={activeTextLang === 'ar' ? 'rtl' : 'ltr'} className="space-y-3">
                 <div className="flex items-center gap-2 text-[11px] font-semibold text-[#526277] dark:text-[#94A3B8]">
                   <span>
-                    {translations[`${activeArticle.id}:${activeTextLang}`]
+                    {translations[`${activeArticle.id}:${activeTextLang}`] ||
+                    (activeTextLang === 'ar' &&
+                      activeArticle.originalLang !== 'ar' &&
+                      Boolean(activeArticle.titleAr))
                       ? t.news.translatedBadge
                       : t.news.originalText}
                   </span>

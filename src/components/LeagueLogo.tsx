@@ -9,6 +9,7 @@ interface LeagueLogoProps {
   className?: string;
   fallbackLabel?: string;
   bare?: boolean;
+  eager?: boolean;
 }
 
 const SIZE_CLASSES: Record<NonNullable<LeagueLogoProps['size']>, { box: string; img: string; icon: string }> = {
@@ -25,6 +26,7 @@ export function LeagueLogo({
   className = '',
   fallbackLabel,
   bare = false,
+  eager = false,
 }: LeagueLogoProps) {
   const url = getLeagueLogoUrl(leagueId);
   const [failed, setFailed] = useState(false);
@@ -73,7 +75,7 @@ export function LeagueLogo({
           src={url}
           alt={alt}
           referrerPolicy="no-referrer"
-          loading="lazy"
+          loading={eager ? 'eager' : 'lazy'}
           onError={() => setFailed(true)}
           className={`${sz.img} object-contain`}
         />
@@ -93,7 +95,7 @@ export function LeagueLogo({
         src={url}
         alt={alt}
         referrerPolicy="no-referrer"
-        loading="lazy"
+        loading={eager ? 'eager' : 'lazy'}
         onError={() => setFailed(true)}
         className={`${sz.img} object-contain`}
       />

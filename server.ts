@@ -265,6 +265,94 @@ async function batchTranslateEspnToArabic(
   }
 }
 
+async function translateTextViaGoogle(
+  text: string,
+  targetLang: 'ar' | 'fr' | 'en'
+): Promise<string> {
+  const clean = text.trim();
+  if (!clean) return '';
+  if (targetLang === 'ar' && /[\u0600-\u06FF]/.test(clean) && !/[a-zA-Z]{18,}/.test(clean)) {
+    return clean;
+  }
+
+  const cacheKey = hashCacheKey('gtrans', `${targetLang}:${clean}`);
+  const cached = getCached<string>(cacheKey);
+  if (cached) return cached;
+
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
+    targetLang
+  )}&dt=t&q=${encodeURIComponent(clean.slice(0, 2000))}`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const r = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!r.ok) return '';
+    const data = (await r.json()) as unknown;
+    if (!Array.isArray(data) || !Array.isArray(data[0])) return '';
+    const translated = (data[0] as unknown[])
+      .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+      .join('')
+      .trim();
+    if (translated) {
+      setCached(cacheKey, translated, 24 * 60 * 60_000);
+    }
+    return translated;
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function batchTranslateNewsToArabicFallback(
+  articles: NewsArticle[]
+): Promise<NewsArticle[]> {
+  const needsTranslation = articles.filter((a) => !a.titleAr && a.originalLang !== 'ar' && a.title);
+  if (needsTranslation.length === 0) return articles;
+
+  const byId = new Map<string, { titleAr: string; summaryAr: string }>();
+  const batchSize = 2;
+  for (let i = 0; i < needsTranslation.length; i += batchSize) {
+    if (i > 0) {
+      await new Promise((r) => setTimeout(r, 180));
+    }
+    const slice = needsTranslation.slice(i, i + batchSize);
+    await Promise.all(
+      slice.map(async (a) => {
+        const cleanTitle = a.title.replace(/\s+/g, ' ').trim();
+        const cleanSummary = (a.summary || '').replace(/\s+/g, ' ').trim();
+        const [titleAr, summaryAr] = await Promise.all([
+          translateTextViaGoogle(cleanTitle, 'ar'),
+          cleanSummary && cleanSummary !== cleanTitle
+            ? translateTextViaGoogle(cleanSummary, 'ar')
+            : Promise.resolve(''),
+        ]);
+        if (titleAr) {
+          byId.set(a.id, {
+            titleAr,
+            summaryAr: summaryAr || titleAr,
+          });
+        }
+      })
+    );
+  }
+
+  return articles.map((a) => {
+    const tr = byId.get(a.id);
+    if (!tr) return a;
+    return {
+      ...a,
+      titleAr: tr.titleAr,
+      summaryAr: tr.summaryAr,
+      bodyAr: tr.summaryAr,
+    };
+  });
+}
+
 // LEAGUE_META, ESPN_LEAGUE_IDS, and toArabicTeam are imported from ./src/data/sportsFallbackData.ts
 
 function formatTimeHHMM(iso: string): string {
@@ -1897,17 +1985,22 @@ async function createApp() {
       return true;
     });
 
-    const arItems = combined
+    const arItemsRaw = combined
       .filter((a) => a.originalLang === 'ar' || Boolean(a.titleAr))
       .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
-    const intlItems = combined
+    let intlItems = combined
       .filter((a) => a.originalLang !== 'ar' && !a.titleAr)
-      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+      .slice(0, reqLang === 'ar' ? 14 : 28);
+
+    if (reqLang === 'ar' && intlItems.length > 0) {
+      intlItems = await batchTranslateNewsToArabicFallback(intlItems);
+    }
 
     const merged =
       reqLang === 'ar'
-        ? [...arItems.slice(0, 26), ...intlItems.slice(0, 14)]
-        : [...intlItems.slice(0, 28), ...arItems.slice(0, 12)];
+        ? [...arItemsRaw.slice(0, 26), ...intlItems]
+        : [...intlItems, ...arItemsRaw.slice(0, 12)];
 
     merged.sort((a, b) => {
       if (reqLang === 'ar') {
@@ -2047,6 +2140,9 @@ async function createApp() {
     const ai = getGeminiClient();
     if (ai && reqLang === 'ar' && espnArticles.length > 0 && rssRaw.length < 4) {
       espnArticles = await batchTranslateEspnToArabic(ai, espnArticles.slice(0, 6));
+    }
+    if (reqLang === 'ar' && espnArticles.length > 0) {
+      espnArticles = await batchTranslateNewsToArabicFallback(espnArticles);
     }
 
     const seenKeys = new Set<string>();
@@ -2781,33 +2877,52 @@ async function createApp() {
       return;
     }
 
+    const translateViaFallback = async () => {
+      const [trTitle, trSummary, trBody] = await Promise.all([
+        translateTextViaGoogle(title, targetLang),
+        summary && summary !== title
+          ? translateTextViaGoogle(summary, targetLang)
+          : Promise.resolve(''),
+        articleBody && articleBody !== summary && articleBody !== title
+          ? translateTextViaGoogle(articleBody, targetLang)
+          : Promise.resolve(''),
+      ]);
+      if (!trTitle) return null;
+      return {
+        title: trTitle,
+        summary: trSummary || trTitle,
+        body: trBody || trSummary || trTitle,
+      };
+    };
+
     const ai = getGeminiClient();
-    if (!ai) {
-      res.status(503).json({
-        error: 'Translation requires GEMINI_API_KEY configured in Settings > Secrets.',
-        code: 'GEMINI_KEY_MISSING',
-      });
+    if (ai) {
+      try {
+        const translated = await translateNewsWithGemini(
+          ai,
+          {
+            title,
+            summary: summary || title,
+            body: articleBody || summary || title,
+          },
+          targetLang
+        );
+        setCached(cacheKey, translated, 1_800_000);
+        res.json({ ...translated, targetLang });
+        return;
+      } catch {
+        // Fall through to free translation fallback below
+      }
+    }
+
+    const fallbackTranslated = await translateViaFallback();
+    if (fallbackTranslated) {
+      setCached(cacheKey, fallbackTranslated, 1_800_000);
+      res.json({ ...fallbackTranslated, targetLang });
       return;
     }
 
-    try {
-      const translated = await translateNewsWithGemini(
-        ai,
-        {
-          title,
-          summary: summary || title,
-          body: articleBody || summary || title,
-        },
-        targetLang
-      );
-      setCached(cacheKey, translated, 1_800_000);
-      res.json({ ...translated, targetLang });
-    } catch (err) {
-      const rawStatus = (err as { status?: unknown })?.status;
-      const status =
-        typeof rawStatus === 'number' && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 502;
-      res.status(status).json({ error: 'Unable to translate article right now' });
-    }
+    res.status(502).json({ error: 'Unable to translate article right now' });
   });
 
   app.post('/api/predictions', aiRateLimiter, async (req, res) => {
