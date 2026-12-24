@@ -7,45 +7,50 @@ import type { LeagueId } from '../types/sports';
 import { LeagueLogo } from './LeagueLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 
-const HERO_COVER_LEAGUES: Array<Exclude<LeagueId, 'all'>> = [
-  'fifa.world',
-  'fifa.cwc',
-  'uefa.champions',
-  'uefa.europa',
-  'uefa.europa.conf',
-  'uefa.super_cup',
-  'uefa.nations',
-  'eng.1',
-  'esp.1',
-  'ita.1',
-  'ger.1',
-  'fra.1',
-  'eng.fa',
-  'eng.league_cup',
-  'esp.copa_del_rey',
-  'esp.super_cup',
-  'ita.coppa_italia',
-  'ger.dfb_pokal',
-  'fra.coupe_de_france',
-  'sau.1',
-  'caf.champions',
-  'caf.nations',
-  'afc.champions',
-  'conmebol.libertadores',
-  'concacaf.champions',
-  'por.1',
-  'ned.1',
-  'tur.1',
-  'bel.1',
-  'bra.1',
-  'arg.1',
-  'usa.1',
-  'dz.1',
-  'egy.1',
-  'mar.1',
-  'tun.1',
-  'qat.1',
-  'fifa.friendly',
+const HERO_COVER_LEAGUES: Array<{
+  id: string;
+  leagueId?: Exclude<LeagueId, 'all'>;
+  labelAr: string;
+  labelFr: string;
+  labelEn: string;
+  logoUrl?: string;
+}> = [
+  { id: 'fifa.world', leagueId: 'fifa.world', labelAr: 'كأس العالم', labelFr: 'Coupe du Monde', labelEn: 'FIFA World Cup' },
+  { id: 'fifa.cwc', leagueId: 'fifa.cwc', labelAr: 'كأس العالم للأندية', labelFr: 'Coupe du Monde des Clubs', labelEn: 'Club World Cup' },
+  { id: 'uefa.champions', leagueId: 'uefa.champions', labelAr: 'دوري أبطال أوروبا', labelFr: 'Ligue des Champions', labelEn: 'UEFA Champions League' },
+  { id: 'uefa.euro', labelAr: 'كأس أمم أوروبا', labelFr: 'UEFA Euro', labelEn: 'UEFA Euro', logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/74.png' },
+  { id: 'uefa.europa', leagueId: 'uefa.europa', labelAr: 'الدوري الأوروبي', labelFr: 'Ligue Europa', labelEn: 'UEFA Europa League' },
+  { id: 'uefa.europa.conf', leagueId: 'uefa.europa.conf', labelAr: 'دوري المؤتمر الأوروبي', labelFr: 'Ligue Conférence', labelEn: 'Conference League' },
+  { id: 'uefa.super_cup', leagueId: 'uefa.super_cup', labelAr: 'السوبر الأوروبي', labelFr: 'Supercoupe UEFA', labelEn: 'UEFA Super Cup' },
+  { id: 'uefa.nations', leagueId: 'uefa.nations', labelAr: 'دوري الأمم الأوروبية', labelFr: 'Ligue des Nations', labelEn: 'Nations League' },
+  { id: 'eng.1', leagueId: 'eng.1', labelAr: 'الدوري الإنجليزي الممتاز', labelFr: 'Premier League', labelEn: 'Premier League' },
+  { id: 'esp.1', leagueId: 'esp.1', labelAr: 'الدوري الإسباني', labelFr: 'La Liga', labelEn: 'La Liga' },
+  { id: 'ita.1', leagueId: 'ita.1', labelAr: 'الدوري الإيطالي', labelFr: 'Serie A', labelEn: 'Serie A' },
+  { id: 'ger.1', leagueId: 'ger.1', labelAr: 'الدوري الألماني', labelFr: 'Bundesliga', labelEn: 'Bundesliga' },
+  { id: 'fra.1', leagueId: 'fra.1', labelAr: 'الدوري الفرنسي', labelFr: 'Ligue 1', labelEn: 'Ligue 1' },
+  { id: 'eng.fa', leagueId: 'eng.fa', labelAr: 'كأس الاتحاد الإنجليزي', labelFr: 'FA Cup', labelEn: 'FA Cup' },
+  { id: 'eng.league_cup', leagueId: 'eng.league_cup', labelAr: 'كأس الرابطة الإنجليزية', labelFr: 'Carabao Cup', labelEn: 'Carabao Cup' },
+  { id: 'esp.copa_del_rey', leagueId: 'esp.copa_del_rey', labelAr: 'كأس ملك إسبانيا', labelFr: 'Coupe du Roi', labelEn: 'Copa del Rey' },
+  { id: 'esp.super_cup', leagueId: 'esp.super_cup', labelAr: 'السوبر الإسباني', labelFr: 'Supercoupe d’Espagne', labelEn: 'Supercopa de España' },
+  { id: 'ita.coppa_italia', leagueId: 'ita.coppa_italia', labelAr: 'كأس إيطاليا', labelFr: 'Coupe d’Italie', labelEn: 'Coppa Italia' },
+  { id: 'ita.super_cup', leagueId: 'ita.super_cup', labelAr: 'السوبر الإيطالي', labelFr: 'Supercoupe d’Italie', labelEn: 'Supercoppa Italiana' },
+  { id: 'ger.dfb_pokal', leagueId: 'ger.dfb_pokal', labelAr: 'كأس ألمانيا', labelFr: 'DFB-Pokal', labelEn: 'DFB-Pokal' },
+  { id: 'fra.coupe_de_france', leagueId: 'fra.coupe_de_france', labelAr: 'كأس فرنسا', labelFr: 'Coupe de France', labelEn: 'Coupe de France' },
+  { id: 'sau.1', leagueId: 'sau.1', labelAr: 'دوري روشن السعودي', labelFr: 'Saudi Pro League', labelEn: 'Saudi Pro League' },
+  { id: 'caf.champions', leagueId: 'caf.champions', labelAr: 'دوري أبطال أفريقيا', labelFr: 'Ligue des Champions CAF', labelEn: 'CAF Champions League' },
+  { id: 'caf.nations', leagueId: 'caf.nations', labelAr: 'كأس أمم أفريقيا', labelFr: 'CAN', labelEn: 'AFCON' },
+  { id: 'fifa.worldq.caf', labelAr: 'تصفيات كأس العالم أفريقيا', labelFr: 'Qualifs Coupe du Monde CAF', labelEn: 'WCQ Africa', logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/63.png' },
+  { id: 'afc.champions', leagueId: 'afc.champions', labelAr: 'دوري أبطال آسيا', labelFr: 'Ligue des Champions AFC', labelEn: 'AFC Champions League' },
+  { id: 'conmebol.libertadores', leagueId: 'conmebol.libertadores', labelAr: 'كوبا ليبرتادوريس', labelFr: 'Copa Libertadores', labelEn: 'Copa Libertadores' },
+  { id: 'concacaf.champions', leagueId: 'concacaf.champions', labelAr: 'أبطال الكونكاكاف', labelFr: 'CONCACAF Champions Cup', labelEn: 'CONCACAF Champions Cup' },
+  { id: 'por.1', leagueId: 'por.1', labelAr: 'الدوري البرتغالي', labelFr: 'Liga Portugal', labelEn: 'Liga Portugal' },
+  { id: 'ned.1', leagueId: 'ned.1', labelAr: 'الدوري الهولندي', labelFr: 'Eredivisie', labelEn: 'Eredivisie' },
+  { id: 'tur.1', leagueId: 'tur.1', labelAr: 'الدوري التركي', labelFr: 'Süper Lig', labelEn: 'Süper Lig' },
+  { id: 'bel.1', leagueId: 'bel.1', labelAr: 'الدوري البلجيكي', labelFr: 'Pro League', labelEn: 'Belgian Pro League' },
+  { id: 'bra.1', leagueId: 'bra.1', labelAr: 'الدوري البرازيلي', labelFr: 'Brasileirão', labelEn: 'Brasileirão' },
+  { id: 'arg.1', leagueId: 'arg.1', labelAr: 'الدوري الأرجنتيني', labelFr: 'Liga Profesional', labelEn: 'Argentine Primera' },
+  { id: 'usa.1', leagueId: 'usa.1', labelAr: 'الدوري الأمريكي MLS', labelFr: 'MLS', labelEn: 'MLS' },
+  { id: 'fifa.friendly', leagueId: 'fifa.friendly', labelAr: 'المباريات الدولية', labelFr: 'Matchs Internationaux', labelEn: 'FIFA International' },
 ];
 
 export interface HeroDateOption {
@@ -269,39 +274,53 @@ export function HeroSection({
           </div>
         </div>
 
-        {/* World Leagues & Cups Official Logos Strip Inside Cover */}
+        {/* World Leagues & Cups Official Logos Strip Inside Cover (no country flags) */}
         <div
           className="relative z-10 mb-3 py-2 bg-[#050819]/60 backdrop-blur-md border-y border-white/10 overflow-hidden hero-logos-mask"
           aria-label={isAr ? 'شعارات الدوريات والكؤوس العالمية' : 'World leagues and cups logos'}
         >
           <div className="hero-logos-track gap-2 sm:gap-2.5 px-2" dir="ltr">
-            {[...HERO_COVER_LEAGUES, ...HERO_COVER_LEAGUES].map((leagueId, idx) => {
-              const meta = LEAGUE_META[leagueId];
+            {[...HERO_COVER_LEAGUES, ...HERO_COVER_LEAGUES].map((item, idx) => {
+              const meta = item.leagueId ? LEAGUE_META[item.leagueId] : undefined;
               const label =
                 lang === 'ar'
-                  ? meta?.nameAr || leagueId
+                  ? meta?.nameAr || item.labelAr
                   : lang === 'fr'
-                  ? meta?.nameFr || leagueId
-                  : meta?.name || leagueId;
+                  ? meta?.nameFr || item.labelFr
+                  : meta?.name || item.labelEn;
               const isDuplicate = idx >= HERO_COVER_LEAGUES.length;
               return (
                 <button
-                  key={`${leagueId}-${idx}`}
+                  key={`${item.id}-${idx}`}
                   type="button"
                   tabIndex={isDuplicate ? -1 : 0}
                   aria-hidden={isDuplicate ? true : undefined}
                   title={label}
                   aria-label={label}
-                  onClick={() => onOpenLeagueSchedule?.(leagueId)}
+                  onClick={() => {
+                    if (item.leagueId) onOpenLeagueSchedule?.(item.leagueId);
+                  }}
                   className="shrink-0 p-1 rounded-xl bg-white/10 hover:bg-white/25 border border-white/15 hover:border-indigo-300/60 transition-all duration-200 hover:scale-110 cursor-pointer shadow-[0_4px_12px_rgba(0,0,0,0.35)]"
                 >
-                  <LeagueLogo
-                    leagueId={leagueId}
-                    alt={isDuplicate ? '' : label}
-                    size="sm"
-                    eager={!isDuplicate}
-                    className="!w-7 !h-7 sm:!w-8 sm:!h-8 !rounded-lg shadow-sm"
-                  />
+                  {item.logoUrl ? (
+                    <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0 overflow-hidden border bg-white/95 border-slate-200/80 shadow-sm">
+                      <img
+                        src={item.logoUrl}
+                        alt={isDuplicate ? '' : label}
+                        referrerPolicy="no-referrer"
+                        loading={isDuplicate ? 'lazy' : 'eager'}
+                        className="w-5 h-5 object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <LeagueLogo
+                      leagueId={item.leagueId}
+                      alt={isDuplicate ? '' : label}
+                      size="sm"
+                      eager={!isDuplicate}
+                      className="!w-7 !h-7 sm:!w-8 sm:!h-8 !rounded-lg shadow-sm"
+                    />
+                  )}
                 </button>
               );
             })}

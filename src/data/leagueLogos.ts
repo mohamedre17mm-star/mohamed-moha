@@ -24,6 +24,7 @@ export const LEAGUE_LOGOS: Record<string, string> = {
   'esp.copa_del_rey': 'https://a.espncdn.com/i/leaguelogos/soccer/500/80.png',
   'esp.super_cup': 'https://a.espncdn.com/i/leaguelogos/soccer/500/431.png',
   'ita.coppa_italia': 'https://a.espncdn.com/i/leaguelogos/soccer/500/2192.png',
+  'ita.super_cup': 'https://a.espncdn.com/guid/9ac93c94-9f6b-4428-839d-1b8a5fdc7a6a/logos/default-dark.png',
   'ger.dfb_pokal': 'https://a.espncdn.com/i/leaguelogos/soccer/500/2061.png',
   'fra.coupe_de_france': 'https://a.espncdn.com/i/leaguelogos/soccer/500/182.png',
 
@@ -69,6 +70,7 @@ export const DARK_CREST_LEAGUES = new Set<string>([
   'eng.league_cup',
   'esp.copa_del_rey',
   'esp.super_cup',
+  'ita.super_cup',
   'fra.coupe_de_france',
   'por.1',
   'ned.1',
