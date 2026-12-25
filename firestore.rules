@@ -249,6 +249,20 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidAnalyticsEvent(data) {
+      return data.keys().hasAll(['type', 'date', 'platform', 'createdAt'])
+        && data.keys().hasOnly(['type', 'date', 'platform', 'createdAt'])
+        && data.type is string
+        && data.type in ['visit', 'install']
+        && data.date is string
+        && data.date.size() == 10
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.platform is string
+        && data.platform in ['android', 'ios', 'desktop', 'other']
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
     match /matches/{matchId}/votes/{userId} {
       allow get: if isValidId(matchId) && isValidId(userId);
       allow list: if isValidId(matchId);
@@ -394,6 +408,15 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'teams', 'competition', 'youtubeId', 'videoKind', 'videoUrl', 'matchId', 'duration', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(highlightId);
+    }
+
+    match /analyticsEvents/{eventId} {
+      allow get: if isAdmin() && isValidId(eventId);
+      allow list: if isAdmin();
+      allow create: if isValidId(eventId)
+        && isValidAnalyticsEvent(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(eventId);
     }
   }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { trackAppInstall } from '../utils/appAnalytics';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -100,6 +101,9 @@ export function usePWAInstall(): PWAInstallState {
         (window.navigator as unknown as { standalone?: boolean }).standalone ===
           true;
       setIsInstalled(standalone);
+      if (standalone) {
+        void trackAppInstall();
+      }
     };
 
     checkStandalone();
@@ -115,6 +119,7 @@ export function usePWAInstall(): PWAInstallState {
       cachedDeferredPrompt = null;
       setIsInstalled(true);
       setDeferredPrompt(null);
+      void trackAppInstall();
     };
 
     const media = window.matchMedia('(display-mode: standalone)');
@@ -144,6 +149,7 @@ export function usePWAInstall(): PWAInstallState {
         cachedDeferredPrompt = null;
         setIsInstalled(true);
         setDeferredPrompt(null);
+        void trackAppInstall();
         return true;
       }
       return false;

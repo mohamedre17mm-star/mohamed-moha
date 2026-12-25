@@ -205,7 +205,7 @@ export function HomeShowcase({
     return sorted[0] || null;
   })();
 
-  const displayedTeams = favoriteTeamIds.length > 0 ? favoriteTeamIds : ['Real Madrid', 'MC Alger'];
+  const displayedTeams = favoriteTeamIds;
 
   return (
     <section className="max-w-7xl mx-auto px-3 sm:px-6 pt-1 pb-2 space-y-4">
@@ -369,7 +369,8 @@ export function HomeShowcase({
         </div>
       </div>
 
-      {/* 3. My Teams Card Strip */}
+      {/* 3. My Teams Card Strip (only shown when user has selected favorites) */}
+      {displayedTeams.length > 0 && (
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <h2 className="font-display text-sm sm:text-base font-extrabold text-[#0A1026] dark:text-white inline-flex items-center gap-2">
@@ -502,6 +503,7 @@ export function HomeShowcase({
           })}
         </div>
       </div>
+      )}
 
       {/* 4. Quick 4-Tile Action Strip (Standings · News · Stats · Matches) */}
       <div className="grid grid-cols-4 gap-2 sm:gap-3">

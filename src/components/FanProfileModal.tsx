@@ -3,11 +3,15 @@ import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebas
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
   Award,
+  BarChart3,
   Bell,
   CheckCircle2,
+  Download,
+  Eye,
   LogIn,
   LogOut,
   Play,
+  RefreshCw,
   Shield,
   Smartphone,
   UserCircle,
@@ -17,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { AppLang } from '../i18n/translations';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
+import { fetchOwnerAppStats, type AppAnalyticsSummary } from '../utils/appAnalytics';
 import { POPULAR_FAN_CLUBS } from '../utils/fanBadges';
 import {
   isVibrationSupported,
@@ -59,7 +64,16 @@ export function FanProfileModal({
   const [notice, setNotice] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [alertsSavedToast, setAlertsSavedToast] = useState(false);
+  const [ownerStats, setOwnerStats] = useState<AppAnalyticsSummary | null>(null);
+  const [loadingStats, setLoadingStats] = useState(false);
   const vibrationAvailable = isVibrationSupported();
+
+  const loadOwnerStats = async () => {
+    setLoadingStats(true);
+    const data = await fetchOwnerAppStats();
+    setOwnerStats(data);
+    setLoadingStats(false);
+  };
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (next) => setUser(next));
@@ -95,6 +109,13 @@ export function FanProfileModal({
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    if (user.emailVerified) {
+      fetchOwnerAppStats().then((data) => {
+        if (!cancelled) setOwnerStats(data);
+      });
+    } else {
+      setOwnerStats(null);
+    }
     return () => {
       cancelled = true;
     };
@@ -642,6 +663,87 @@ export function FanProfileModal({
                   ? 'حفظ الملف الشخصي'
                   : 'Save Profile'}
               </button>
+
+              {ownerStats && (
+                <div className="pt-3 border-t border-slate-200/75 dark:border-white/[0.08] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0A1628] dark:text-white">
+                      <BarChart3 className="w-4 h-4 text-sky-400" />
+                      <span>
+                        {isAr ? 'إحصائيات التطبيق (خاصة بك)' : 'App Statistics (Private)'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadOwnerStats()}
+                      disabled={loadingStats}
+                      className="min-h-[30px] px-2.5 rounded-lg bg-[#F1F5FB] dark:bg-white/[0.07] text-[#1D4ED8] dark:text-sky-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${loadingStats ? 'animate-spin' : ''}`} />
+                      <span>{isAr ? 'تحديث' : 'Refresh'}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="rounded-xl bg-[#F1F5FB] dark:bg-[#070D19] border border-slate-200/70 dark:border-white/[0.07] p-3">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#526277] dark:text-[#94A3B8]">
+                        <Eye className="w-3.5 h-3.5 text-sky-400" />
+                        <span>{isAr ? 'إجمالي الزيارات' : 'Total Visits'}</span>
+                      </div>
+                      <p className="mt-1 font-mono text-xl font-black tabular-nums text-[#0A1628] dark:text-white">
+                        {ownerStats.totalVisits}
+                      </p>
+                      <p className="text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        {isAr ? `اليوم: ${ownerStats.todayVisits}` : `Today: ${ownerStats.todayVisits}`}
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl bg-[#F1F5FB] dark:bg-[#070D19] border border-slate-200/70 dark:border-white/[0.07] p-3">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#526277] dark:text-[#94A3B8]">
+                        <Download className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>{isAr ? 'تثبيتات التطبيق' : 'App Installs'}</span>
+                      </div>
+                      <p className="mt-1 font-mono text-xl font-black tabular-nums text-[#0A1628] dark:text-white">
+                        {ownerStats.totalInstalls}
+                      </p>
+                      <p className="text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        {isAr ? `اليوم: ${ownerStats.todayInstalls}` : `Today: ${ownerStats.todayInstalls}`}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#F1F5FB] dark:bg-[#070D19] border border-slate-200/70 dark:border-white/[0.07] px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-bold text-[#526277] dark:text-[#CBD5E1]">
+                    <span>Android: {ownerStats.androidInstalls}</span>
+                    <span>iPhone: {ownerStats.iosInstalls}</span>
+                    <span>PC: {ownerStats.desktopInstalls}</span>
+                  </div>
+
+                  {ownerStats.recentDays.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-bold text-[#526277] dark:text-[#94A3B8]">
+                        {isAr ? 'آخر الأيام' : 'Recent Days'}
+                      </p>
+                      <div className="rounded-xl bg-[#F1F5FB] dark:bg-[#070D19] border border-slate-200/70 dark:border-white/[0.07] divide-y divide-slate-200/60 dark:divide-white/[0.05]">
+                        {ownerStats.recentDays.map((day) => (
+                          <div
+                            key={day.date}
+                            className="px-3 py-1.5 flex items-center justify-between text-[11px]"
+                          >
+                            <span className="font-mono text-[#526277] dark:text-[#94A3B8]" dir="ltr">
+                              {day.date}
+                            </span>
+                            <span className="font-bold text-[#0A1628] dark:text-white tabular-nums">
+                              {isAr
+                                ? `دخول: ${day.visits} · تثبيت: ${day.installs}`
+                                : `V: ${day.visits} · I: ${day.installs}`}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </form>
           )}
         </div>

@@ -420,6 +420,36 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["appUrl", "appNote", "updatedBy", "updatedAt"]
+    },
+    "AnalyticsEvent": {
+      "title": "AnalyticsEvent",
+      "description": "Anonymous daily app visit or PWA install event with zero PII, readable strictly by admins.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["visit", "install"],
+          "description": "Type of anonymous analytics event."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Algeria local date in YYYY-MM-DD."
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["android", "ios", "desktop", "other"],
+          "description": "Coarse device platform bucket."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the event."
+        }
+      },
+      "required": ["type", "date", "platform", "createdAt"]
     }
   },
   "firestore": {
@@ -458,6 +488,10 @@
     "/highlights/{highlightId}": {
       "schema": { "$ref": "#/entities/HighlightVideo" },
       "description": "Admin-curated YouTube goal highlight entries."
+    },
+    "/analyticsEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/AnalyticsEvent" },
+      "description": "Append-only anonymous visit and PWA install events readable strictly by owner/admins."
     }
   }
 }

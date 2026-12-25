@@ -27,6 +27,7 @@ import { TRANSLATIONS } from './i18n/translations';
 import { db } from './lib/firebase';
 import { loadMatchesWithFallback } from './services/sportsClientApi';
 import type { LeagueId, MatchItem } from './types/sports';
+import { trackDailyVisit } from './utils/appAnalytics';
 import {
   readReminderIds,
   requestNotificationPermissionIfNeeded,
@@ -98,6 +99,10 @@ export default function App() {
     active: false,
     text: '',
   });
+
+  useEffect(() => {
+    void trackDailyVisit();
+  }, []);
   const [motd, setMotd] = useState<{
     active: boolean;
     matchId: string;
@@ -108,15 +113,30 @@ export default function App() {
 
   const [favoriteTeamIds, setFavoriteTeamIds] = useState<string[]>(() => {
     try {
+      const cleanupFlag = 'algeria_sports_favs_cleanup_v1';
+      const cleaned = localStorage.getItem(cleanupFlag) === '1';
       const raw = localStorage.getItem('algeria_sports_favorites');
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) {
+          if (!cleaned) {
+            const filtered = parsed.filter(
+              (id) => typeof id === 'string' && id !== 'MC Alger' && id !== 'Real Madrid'
+            );
+            localStorage.setItem(cleanupFlag, '1');
+            localStorage.setItem('algeria_sports_favorites', JSON.stringify(filtered));
+            return filtered;
+          }
+          return parsed;
+        }
+      }
+      if (!cleaned) {
+        localStorage.setItem(cleanupFlag, '1');
       }
     } catch {
       // ignore
     }
-    return ['MC Alger', 'Algeria'];
+    return [];
   });
 
   const [alertPrefs, setAlertPrefs] = useState<GoalAlertPrefs>(() => readGoalAlertPrefs());
@@ -987,8 +1007,8 @@ export default function App() {
                   ? sampleFav.home.nameAr
                   : sampleFav.home.name
                 : lang === 'ar'
-                ? 'مولودية الجزائر'
-                : 'MC Alger';
+                ? 'المنتخب الجزائري'
+                : 'Algeria';
               const awayLabel = sampleFav
                 ? lang === 'ar'
                   ? sampleFav.away.nameAr
@@ -1134,8 +1154,8 @@ export default function App() {
               ? sampleFav.home.nameAr
               : sampleFav.home.name
             : lang === 'ar'
-            ? 'مولودية الجزائر'
-            : 'MC Alger';
+            ? 'المنتخب الجزائري'
+            : 'Algeria';
           const awayLabel = sampleFav
             ? lang === 'ar'
               ? sampleFav.away.nameAr
