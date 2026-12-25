@@ -304,6 +304,17 @@ export function MatchList({
   ).sort((a, b) => {
     if (a.id === 'all') return -1;
     if (b.id === 'all') return 1;
+    const isDz = (id: LeagueId) => id === 'algeria.nt' || id === 'dz.1';
+    const isOtherArabOrWorld = (id: LeagueId) =>
+      id === 'sau.1' ||
+      id === 'egy.1' ||
+      id === 'mar.1' ||
+      id === 'tun.1' ||
+      id === 'qat.1' ||
+      id === 'dz.2' ||
+      id === 'world.other';
+    if (isDz(a.id) && isOtherArabOrWorld(b.id)) return -1;
+    if (isDz(b.id) && isOtherArabOrWorld(a.id)) return 1;
     const aLive = matches.some((m) => m.leagueId === a.id && m.status === 'live') ? 0 : 1;
     const bLive = matches.some((m) => m.leagueId === b.id && m.status === 'live') ? 0 : 1;
     if (aLive !== bLive) return aLive - bLive;

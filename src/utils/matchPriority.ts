@@ -308,15 +308,49 @@ export function compareMatchesInLeague(a: MatchItem, b: MatchItem): number {
   return a.kickoffTime.localeCompare(b.kickoffTime);
 }
 
+const NON_DZ_ARAB_OR_WORLD = new Set<Exclude<LeagueId, 'all'>>([
+  'sau.1',
+  'egy.1',
+  'mar.1',
+  'tun.1',
+  'qat.1',
+  'dz.2',
+  'world.other',
+]);
+
+/**
+ * Strictly transitive priority bucket:
+ *  0 = Algeria NT / Ligue 1 (always #1 ahead of other Arab & world.other leagues)
+ *  0 = Other non-Arab top leagues when LIVE (e.g. Premier League / Champions League)
+ *  1 = Non-DZ Arab & world.other leagues when LIVE (always BELOW Algerian Ligue 1!)
+ *  2 = Non-Arab leagues scheduled
+ *  3 = Non-DZ Arab & world.other leagues scheduled
+ *  4 = Non-Arab leagues finished/postponed
+ *  5 = Non-DZ Arab & world.other leagues finished/postponed
+ */
+function getMatchBucket(leagueId: Exclude<LeagueId, 'all'>, status: MatchStatus): number {
+  const isDzTop = leagueId === 'algeria.nt' || leagueId === 'dz.1';
+  const isArabOther = NON_DZ_ARAB_OR_WORLD.has(leagueId);
+  if (isDzTop) {
+    return status === 'live' ? 0 : status === 'scheduled' ? 1 : 4;
+  }
+  if (isArabOther) {
+    return status === 'live' ? 2 : status === 'scheduled' ? 3 : 5;
+  }
+  return status === 'live' ? 0 : status === 'scheduled' ? 1 : 4;
+}
+
 /**
  * Comparator for flat global match lists (API & client fallback):
- * Live matches first -> Strongest leagues first -> Biggest clashes first -> Kickoff time.
+ * Algeria NT / Ligue 1 always beat other Arab/world leagues (even if those are live).
  */
 export function compareMatchesByStrengthAndLive(a: MatchItem, b: MatchItem): number {
-  const sDiff = STATUS_RANK[a.status] - STATUS_RANK[b.status];
-  if (sDiff !== 0) return sDiff;
+  const bDiff = getMatchBucket(a.leagueId, a.status) - getMatchBucket(b.leagueId, b.status);
+  if (bDiff !== 0) return bDiff;
   const leagueDiff = getLeagueStrengthScore(b.leagueId) - getLeagueStrengthScore(a.leagueId);
   if (leagueDiff !== 0) return leagueDiff;
+  const sDiff = STATUS_RANK[a.status] - STATUS_RANK[b.status];
+  if (sDiff !== 0) return sDiff;
   const strengthDiff = getMatchStrengthScore(b) - getMatchStrengthScore(a);
   if (strengthDiff !== 0) return strengthDiff;
   return a.kickoffTime.localeCompare(b.kickoffTime);
@@ -324,24 +358,23 @@ export function compareMatchesByStrengthAndLive(a: MatchItem, b: MatchItem): num
 
 /**
  * Comparator for collapsible league groups in the MatchList UI:
- * 1. Leagues with LIVE matches currently playing come FIRST
- * 2. Next, leagues with scheduled (upcoming) matches
- * 3. Finally, leagues where all matches are finished/postponed
- * Within each tier: Strongest league first, then biggest clash inside the group.
+ * Strictly transitive: Algerian NT / Ligue 1 always appear ahead of Moroccan, Tunisian,
+ * Egyptian, Saudi, Qatari, and world.other leagues — even when those matches are live.
  */
 export function compareLeagueGroups(
   a: { leagueId: Exclude<LeagueId, 'all'>; liveInGroup: number; items: MatchItem[] },
   b: { leagueId: Exclude<LeagueId, 'all'>; liveInGroup: number; items: MatchItem[] }
 ): number {
-  const tier = (g: { liveInGroup: number; items: MatchItem[] }) => {
-    if (g.liveInGroup > 0) return 0;
-    if (g.items.some((m) => m.status === 'scheduled')) return 1;
-    if (g.items.some((m) => m.status === 'finished')) return 2;
-    return 3;
+  const groupStatus = (g: { liveInGroup: number; items: MatchItem[] }): MatchStatus => {
+    if (g.liveInGroup > 0) return 'live';
+    if (g.items.some((m) => m.status === 'scheduled')) return 'scheduled';
+    if (g.items.some((m) => m.status === 'finished')) return 'finished';
+    return 'postponed';
   };
 
-  const tDiff = tier(a) - tier(b);
-  if (tDiff !== 0) return tDiff;
+  const bDiff =
+    getMatchBucket(a.leagueId, groupStatus(a)) - getMatchBucket(b.leagueId, groupStatus(b));
+  if (bDiff !== 0) return bDiff;
 
   const leagueDiff = getLeagueStrengthScore(b.leagueId) - getLeagueStrengthScore(a.leagueId);
   if (leagueDiff !== 0) return leagueDiff;

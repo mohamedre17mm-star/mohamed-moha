@@ -480,9 +480,22 @@ export default async function handler(req: VercelLikeReq, res: VercelLikeRes) {
       }
     }
 
+    const isOtherArabOrWorld = (id: string) =>
+      id === 'sau.1' ||
+      id === 'egy.1' ||
+      id === 'mar.1' ||
+      id === 'tun.1' ||
+      id === 'qat.1' ||
+      id === 'dz.2' ||
+      id === 'world.other';
+    const bucket = (id: string, status: string) => {
+      if (isOtherArabOrWorld(id)) return status === 'live' ? 2 : status === 'scheduled' ? 3 : 5;
+      return status === 'live' ? 0 : status === 'scheduled' ? 1 : 4;
+    };
+
     matches.sort((a, b) => {
-      if (a.status === 'live' && b.status !== 'live') return -1;
-      if (b.status === 'live' && a.status !== 'live') return 1;
+      const bDiff = bucket(a.leagueId, a.status) - bucket(b.leagueId, b.status);
+      if (bDiff !== 0) return bDiff;
       if ((a._priority ?? 12) !== (b._priority ?? 12)) return (a._priority ?? 12) - (b._priority ?? 12);
       return a.kickoffTime.localeCompare(b.kickoffTime);
     });
