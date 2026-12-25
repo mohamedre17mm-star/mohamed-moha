@@ -35,7 +35,7 @@ const LEAGUE_STRENGTH_SCORE: Record<Exclude<LeagueId, 'all'>, number> = {
   'tur.1': 58,
   'bel.1': 56,
   'caf.confed': 55,
-  'dz.1': 54,
+  'dz.1': 65,
   'bra.1': 52,
   'arg.1': 50,
   'usa.1': 48,
